@@ -57,6 +57,31 @@ def _cmd_pptx2md(args: argparse.Namespace) -> None:
     print(json.dumps({"md_path": str(output_path), "by_page": by_page}))
 
 
+def _cmd_md2docx(args: argparse.Namespace) -> None:
+    """Handle ``mdcast md2docx`` sub-command."""
+    try:
+        from mdcast.converters.md2docx import convert
+    except ImportError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        print(
+            "Install required dependencies: pip install markdown-it-py python-docx",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    try:
+        output_path = convert(args.input, args.output)
+    except FileNotFoundError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        sys.exit(1)
+    except Exception as exc:
+        print(f"Error: conversion failed — {exc}", file=sys.stderr)
+        sys.exit(1)
+
+    print(f"Output written to: {output_path}", file=sys.stderr)
+    print(json.dumps({"docx_path": str(output_path)}))
+
+
 def main(argv: list[str] | None = None) -> None:
     """Main CLI entry point (console_scripts: ``mdcast``)."""
     parser = argparse.ArgumentParser(
@@ -106,6 +131,21 @@ def main(argv: list[str] | None = None) -> None:
         help="Directory for extracted images (default: <output_dir>/assets/)",
     )
     p2m.set_defaults(func=_cmd_pptx2md)
+
+    # --- md2docx ---
+    m2d = sub.add_parser(
+        "md2docx",
+        help="Convert Markdown (.md) to Word (.docx)",
+    )
+    _ = m2d.add_argument("input", type=str, help="Path to input .md file")
+    _ = m2d.add_argument(
+        "output",
+        type=str,
+        nargs="?",
+        default=None,
+        help="Path to output .docx file (default: <input_stem>.docx)",
+    )
+    m2d.set_defaults(func=_cmd_md2docx)
 
     args = parser.parse_args(argv)
     args.func(args)

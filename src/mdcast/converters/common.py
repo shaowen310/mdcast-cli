@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import os
 import re
+import string
+import unicodedata
 from pathlib import Path
 
 # C0 control chars except \n, \r, \t (U+0009 is kept; U+000A/U+000D are handled
@@ -18,8 +20,34 @@ from pathlib import Path
 _CONTROL_RE = re.compile(r"[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u0080-\u009f]")
 _FORMAT_CHARS_RE = re.compile(r"[\u200b-\u200f\u2028-\u202f\ufeff]")
 
+# ASCII punctuation characters, per CommonMark's definition
+ASCII_PUNCT = frozenset(string.punctuation)
 
-def clean_text(text: str, *, keep_newlines: bool = False) -> str:
+
+def is_punct_or_space(ch: str) -> bool:
+    """True if *ch* is whitespace or a Unicode punctuation character.
+
+    Used to decide whether bordering characters could break CommonMark's
+    delimiter *flanking* rules. When the wrapped text begins/ends with such a
+    character and the marker is not bordered by whitespace/punctuation in the
+    surrounding text, ``**``/``*`` may be dropped. A single space inserted
+    *outside* the markers (the "add a space after punctuation" scheme) keeps
+    the emphasis valid while leaving the punctuation *inside* the emphasis
+    for fidelity.
+
+    Shared by ``docx2md`` (which *adds* the protective space) and ``md2docx``
+    (which *removes* it again), so both sides agree on the exact predicate.
+    """
+    if ch.isspace():
+        return True
+    if ch in ASCII_PUNCT:
+        return True
+    return unicodedata.category(ch).startswith("P")
+
+
+def clean_text(
+    text: str, *, keep_newlines: bool = False, strip: bool = True
+) -> str:
     """Remove invisible / control characters and normalise whitespace.
 
     Word exposes soft line breaks and cell wraps as literal ``\\n`` / ``\\r``
@@ -33,6 +61,11 @@ def clean_text(text: str, *, keep_newlines: bool = False) -> str:
       (non-breaking space) → regular space
     - C0 / C1 control chars and Unicode format chars → stripped
     - leading/trailing whitespace trimmed
+
+    Pass ``strip=False`` to keep the leading/trailing whitespace. Inline runs
+    need this: the whitespace at a run boundary is real document content
+    (e.g. the space in ``Hello **world**``), so it must survive the
+    per-run cleaning and only be trimmed once at the paragraph level.
     """
     if not text:
         return ""
@@ -48,7 +81,7 @@ def clean_text(text: str, *, keep_newlines: bool = False) -> str:
     # keep_newlines=True preserves \n/\r and only collapses runs of spaces/tabs;
     # otherwise collapse runs of spaces.
     text = re.sub(r"[ \t]+" if keep_newlines else r"  +", " ", text)
-    return text.strip()
+    return text.strip() if strip else text
 
 
 def rel_path(base: str | os.PathLike[str], target: str | os.PathLike[str]) -> str:

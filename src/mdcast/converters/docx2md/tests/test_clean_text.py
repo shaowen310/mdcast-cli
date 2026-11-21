@@ -1,7 +1,11 @@
-"""Unit tests for ``_clean_text`` from docx2md converter."""
+"""Unit tests for the shared ``clean_text`` helper.
+
+``clean_text`` lives in ``mdcast.converters.common`` and is shared by the
+``docx2md`` and ``pptx2md`` converters.
+"""
 
 import sys
-from mdcast.converters.docx2md.converter import _clean_text  # pyright: ignore[reportPrivateUsage]
+from mdcast.converters.common import clean_text
 
 
 _CASES = [
@@ -16,14 +20,21 @@ _CASES = [
 
 def test_clean_text_cases():
     for name, src, exp in _CASES:
-        got = _clean_text(src)
+        got = clean_text(src)
         assert got == exp, f"[{name}] expected {exp!r}, got {got!r}"
+
+
+def test_clean_text_can_keep_boundary_whitespace():
+    """Inline runs rely on ``strip=False`` so that the whitespace at a run
+    boundary survives."""
+    assert clean_text("  hello  ", strip=False) == " hello "
+    assert clean_text("  hello  ") == "hello"
 
 
 def main() -> None:
     ok = True
     for name, src, exp in _CASES:
-        got = _clean_text(src)
+        got = clean_text(src)
         status = "ok" if got == exp else "FAIL"
         if got != exp:
             ok = False

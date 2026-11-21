@@ -12,6 +12,7 @@ license = { text = "MIT" }
 dependencies = [
     "python-docx>=1.2.0",
     "python-pptx>=1.0.0",
+    "markdown-it-py>=3.0.0",
     "Pillow>=10.0.0",
 ]
 
@@ -25,7 +26,7 @@ mdcast = "mdcast.cli:main"
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
-testpaths = ["tests", "src/mdcast/converters/docx2md/tests"]
+testpaths = ["tests", "src/mdcast/converters"]
 
 [tool.basedpyright]
 # Relax rules that only flag untyped third-party libs (python-pptx, lxml)

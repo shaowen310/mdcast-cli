@@ -98,23 +98,60 @@ field metadata, image and encoding conventions, no-rewrite policy, etc.) is docu
 in the converter's own README: see
 [pptx2md README · Output specification](src/mdcast/converters/pptx2md/README.md#output-specification).
 
+### `mdcast md2docx` — Markdown to Word
+
+Convert a Markdown file to a Word `.docx` document. The mapping is the **exact
+inverse** of the `docx2md` output contract, so a Markdown file produced by
+`docx2md` converts back into an equivalent Word document — and the round trip
+is idempotent. See the [md2docx README](src/mdcast/converters/md2docx/README.md)
+for the full mapping tables.
+
+```bash
+mdcast md2docx <input.md> [output.docx]
+```
+
+- `<output.docx>` is optional; defaults to the source file's name with a `.docx` extension
+- Prints `{"docx_path": "..."}` JSON to stdout
+
+**Examples:**
+
+```bash
+mdcast md2docx report.md
+# → produces report.docx
+
+mdcast md2docx report.md out/report.docx
+# → produces out/report.docx
+```
+
+### Library call
+
+```python
+from mdcast.converters.md2docx import convert
+
+out_path = convert("input.md", "out.docx")
+```
+
 ## Output contract
 
 The `docx2md` / `pptx2md` converters produce **deterministic** output (no AI rewriting),
 with a stable, reliable structure — well suited as a preprocessing step for knowledge-base
 ingestion and RAG pipelines. The detailed `pptx2md` specification is in the
 [pptx2md README](src/mdcast/converters/pptx2md/README.md#output-specification); for
-`docx2md` see the [docx2md README](src/mdcast/converters/docx2md/README.md).
+`docx2md` see the [docx2md README](src/mdcast/converters/docx2md/README.md), and for
+`md2docx` see the [md2docx README](src/mdcast/converters/md2docx/README.md#output-contract).
 
 ## Roadmap
 
 - [x] `docx2md` — Word (.docx) to Markdown
 - [x] `pptx2md` — PowerPoint (.pptx) to Markdown
+- [x] `md2docx` — Markdown to Word (.docx), symmetric with `docx2md` (idempotent round trip)
 - [x] Deterministic output contract (slide anchors, chunking strategy, field metadata, no-rewrite policy) — see each converter's README
 - [x] Shared utilities and formatting helpers
       - Extracted common helpers `clean_text()`, `rel_path()` (relative-path normalization), and `prepare_asset_dir()` into `mdcast/converters/common.py`; both converters are wired to them
       - Image naming and `<!-- Slide N -->` emission are kept converter-specific (their sources differ — docx keys by `rId`/content-type, pptx by `page-XX-img-YY`/blob)
 - [x] Unified CLI entry point `mdcast <format>2md ...` (both converters routed through `mdcast.cli`; legacy `pptx2md` script removed)
 - [ ] `xlsx2md` — Excel (.xlsx) to Markdown (tables / multiple sheets)
+- [ ] `md2pptx` — Markdown to PowerPoint (.pptx)
+- [ ] `md2docx`: real Word list styles, GFM tables and embedded images (currently degraded to plain text)
 - [ ] Optional speaker-notes extraction (pptx2md already documents a `python-pptx` reference implementation)
 - [ ] Output validator: assert the deterministic contract (unique & monotonically increasing anchors, all image references resolvable) for CI

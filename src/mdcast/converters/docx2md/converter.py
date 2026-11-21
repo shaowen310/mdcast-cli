@@ -14,17 +14,17 @@ from __future__ import annotations
 import ctypes
 import importlib
 import re
-import string
 import sys
-import unicodedata
 from pathlib import Path
 from typing import TYPE_CHECKING, cast, final
 
-from mdcast.converters.common import clean_text, prepare_asset_dir
+from mdcast.converters.common import clean_text, is_punct_or_space, prepare_asset_dir
 
 try:
     from docx import Document
     from docx.document import Document as _Document
+    from docx.oxml.ns import qn
+    from docx.text.run import Run
 except ImportError:
     raise ImportError(
         "Missing dependency: python-docx. Run: pip install python-docx"
@@ -39,8 +39,7 @@ if TYPE_CHECKING:
     from docx.oxml.document import CT_Document
     from docx.table import Table
     from docx.text.paragraph import Paragraph
-    from docx.text.run import Run
-    from lxml.etree import _Element  # pyright: ignore[reportPrivateUsage]
+    from lxml.etree import _Element
 
 # Inline style key for a run: (bold, italic, code_style, href)
 StyleKey = tuple[bool, bool, bool, str | None]
@@ -56,26 +55,10 @@ _VML_NS = "{urn:schemas-microsoft-com:vml}"
 # Inline formatting conversion
 # ---------------------------------------------------------------------------
 
-# ASCII punctuation characters, per CommonMark's definition
-_ASCII_PUNCT = frozenset(string.punctuation)
-
-
-def _is_punct_or_space(ch: str) -> bool:
-    """True if *ch* is whitespace or a Unicode punctuation character.
-
-    Used to decide whether bordering characters could break CommonMark's
-    delimiter *flanking* rules. When the wrapped text begins/ends with such a
-    character and the marker is not bordered by whitespace/punctuation in the
-    surrounding text, ``**``/``*`` may be dropped. A single space inserted
-    *outside* the markers (the "add a space after punctuation" scheme) keeps
-    the emphasis valid
-    while leaving the punctuation *inside* the emphasis for fidelity.
-    """
-    if ch.isspace():
-        return True
-    if ch in _ASCII_PUNCT:
-        return True
-    return unicodedata.category(ch).startswith("P")
+# Backwards-compatible alias: the predicate now lives in ``common`` so that
+# ``md2docx`` can invert exactly the same rule when stripping the protective
+# spaces this module adds.
+_is_punct_or_space = is_punct_or_space
 
 
 def _wrap_inline(
@@ -145,10 +128,15 @@ def _run_style(run: Run) -> StyleKey:
 
 def _runs_markdown(runs: list[Run], keep_emphasis: bool = True) -> str:
     """Join paragraph runs into Markdown, merging consecutive runs that share
-    identical inline formatting so adjacent bold runs aren't double-wrapped."""
+    identical inline formatting so adjacent bold runs aren't double-wrapped.
+
+    Run text is cleaned *without* stripping: the whitespace at a run boundary
+    is real content (the space in ``Hello **world**``) and must survive. The
+    assembled paragraph is trimmed once at the end instead.
+    """
     segments: list[tuple[StyleKey, str]] = []
     for run in runs:
-        text = clean_text(run.text)
+        text = clean_text(run.text, strip=False)
         if not text:
             continue  # empty run: drop, does not break merge boundary
         key = _run_style(run)
@@ -158,7 +146,22 @@ def _runs_markdown(runs: list[Run], keep_emphasis: bool = True) -> str:
             segments.append((key, text))
     return "".join(
         _wrap_inline(t, *k, keep_emphasis=keep_emphasis) for k, t in segments
-    )
+    ).strip()
+
+
+def _paragraph_runs(paragraph: Paragraph) -> list[Run]:
+    """Return every run of *paragraph* in document order.
+
+    ``Paragraph.runs`` only yields the ``w:r`` elements that are *direct*
+    children of ``w:p``. Runs nested inside a ``w:hyperlink`` element are
+    therefore invisible to it — and so to the inline renderer, which would
+    drop the link text altogether. Walking all descendants instead lets
+    hyperlink text (and its target) take part in the Markdown output.
+    """
+    runs: list[Run] = []
+    for r_el in paragraph._p.iter(qn("w:r")):  # pyright: ignore[reportPrivateUsage]
+        runs.append(Run(r_el, paragraph))
+    return runs
 
 
 def _run_hyperlink_target(run: Run) -> str | None:
@@ -680,6 +683,10 @@ def convert(
 
     # Output lines
     lines: list[str] = []
+    # Indices into ``lines`` that hold a heading line. Tracked explicitly
+    # instead of sniffing for a leading "#", so a body paragraph that happens
+    # to start with "#" is not mistaken for a heading.
+    heading_line_indices: set[int] = set()
 
     # Process body elements
     # We process Document.body elements in order to handle mixed paragraphs/tables
@@ -703,15 +710,23 @@ def convert(
             img_refs = _paragraph_image_refs(para, image_map, asset_prefix)
 
             # Collect runs (computed once for heading / list / paragraph rendering)
-            text = _runs_markdown(para.runs)
+            para_runs = _paragraph_runs(para)
+            text = _runs_markdown(para_runs)
 
             # A paragraph styled as a heading wins over list formatting, even if
             # it also carries numbering (e.g. a "Heading 1" that is part of a
             # multilevel list). Render it as a heading first.
             if h_level > 0:
-                heading_text = _runs_markdown(para.runs, keep_emphasis=False)
+                heading_text = _runs_markdown(para_runs, keep_emphasis=False)
                 marker = "#" * h_level
-                lines.append(f"\n{marker} {heading_text}\n")
+                # Appended as three separate lines rather than one
+                # "\n<heading>\n" string. The joined output is identical, but
+                # the heading line now starts with "#" so the page-anchor pass
+                # below can recognise it reliably.
+                lines.append("")
+                lines.append(f"{marker} {heading_text}")
+                lines.append("")
+                heading_line_indices.add(len(lines) - 2)
                 for ref in img_refs:
                     lines.append(ref)
                     lines.append("")
@@ -781,8 +796,8 @@ def convert(
     # For simplicity, we number sequentially from 1
     result_lines: list[str] = []
     para_index = 0
-    for line in lines:
-        if line.startswith("#"):
+    for idx, line in enumerate(lines):
+        if idx in heading_line_indices:
             para_index += 1
             result_lines.append(f"<!-- Page {para_index} -->")
             result_lines.append(line)

@@ -10,7 +10,7 @@ import sys
 import types
 from typing import TYPE_CHECKING
 
-from lxml import etree  # pyright: ignore[reportAttributeAccessIssue, reportMissingTypeStubs]
+from lxml import etree
 
 from mdcast.converters.docx2md.converter import (
     _heading_level,  # pyright: ignore[reportPrivateUsage]
@@ -18,7 +18,7 @@ from mdcast.converters.docx2md.converter import (
 )
 
 if TYPE_CHECKING:
-    from lxml.etree import _Element
+    from lxml.etree import _Element  # pyright: ignore[reportPrivateUsage]
 
 _W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 

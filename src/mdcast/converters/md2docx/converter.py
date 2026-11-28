@@ -35,7 +35,7 @@ from markdown_it.token import Token
 from docx import Document
 from docx.enum.text import WD_BREAK
 from docx.opc.constants import RELATIONSHIP_TYPE as RT
-from docx.oxml import OxmlElement  # pyright: ignore[reportUnknownVariableType]
+from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Inches
 
@@ -391,7 +391,7 @@ def _set_bottom_border(paragraph: Paragraph) -> None:
     borders.append(bottom)
     # ``w:pBdr`` must precede ``w:shd`` / ``w:tabs`` / ``w:spacing`` etc.
     # inside ``w:pPr``; insert_element_before keeps the schema order valid.
-    p_pr.insert_element_before(
+    _ = p_pr.insert_element_before(
         borders,
         "w:shd",
         "w:tabs",

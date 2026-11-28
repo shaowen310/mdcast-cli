@@ -37,9 +37,10 @@ except ImportError:
 
 if TYPE_CHECKING:
     from docx.oxml.document import CT_Document
+    from docx.oxml.text.run import CT_R
     from docx.table import Table
     from docx.text.paragraph import Paragraph
-    from lxml.etree import _Element
+    from lxml.etree import _Element  # pyright: ignore[reportPrivateUsage]
 
 # Inline style key for a run: (bold, italic, code_style, href)
 StyleKey = tuple[bool, bool, bool, str | None]
@@ -160,7 +161,10 @@ def _paragraph_runs(paragraph: Paragraph) -> list[Run]:
     """
     runs: list[Run] = []
     for r_el in paragraph._p.iter(qn("w:r")):  # pyright: ignore[reportPrivateUsage]
-        runs.append(Run(r_el, paragraph))
+        # python-docx registers its own element classes, so the iterated
+        # elements really are ``CT_R`` instances at runtime — lxml's generic
+        # ``_Element`` annotation cannot express that.
+        runs.append(Run(cast("CT_R", r_el), paragraph))
     return runs
 
 

@@ -41,16 +41,12 @@ import subprocess
 import tempfile
 from collections import defaultdict
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, TypedDict
+from typing import Any, TypedDict
 
 from mdcast.converters.common import clean_text, prepare_asset_dir, rel_path
 
+from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE
-
-if TYPE_CHECKING:
-    # python-pptx ships no type stubs, so its objects are referenced only in
-    # annotations (as Any) to avoid `Unknown`-cascading diagnostics.
-    from pptx import Presentation
 
 # Alias for the untyped python-pptx shape/slide objects. Explicitly `Any` so
 # the type checker treats them as intentionally-untyped rather than `Unknown`,
@@ -158,56 +154,129 @@ def _create_single_slide_pptx(src: str, slide_index: int, out_path: str) -> bool
 
     Saves the slide as the only slide by removing other slide XMLs from the
     OPC zip and adjusting presentation.xml / rels to reference only rId1.
+
+    The produced package stays self-consistent: every dropped part is also
+    removed from ``[Content_Types].xml`` and from the relationship files, so
+    no reference to a non-existent part is left behind, and the content-types
+    stream is written as the first ZIP entry (required by OPC).
     """
     import zipfile
-    from lxml import etree
+
+    # Import the submodule path instead of the package attribute: the
+    # ``lxml-stubs`` distribution ships an empty ``lxml/__init__.pyi``, so
+    # ``from lxml import etree`` cannot resolve the ``etree`` symbol for
+    # type checkers ("etree" is unknown import symbol).
+    from lxml.etree import fromstring, tostring
 
     NS_P = 'http://schemas.openxmlformats.org/presentationml/2006/main'
     NS_R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+    REL_SLIDE = NS_R + '/slide'
 
     slide_target = f'ppt/slides/slide{slide_index}.xml'
     keep_slides = {slide_target, f'ppt/slides/_rels/slide{slide_index}.xml.rels'}
 
+    def _resolve(base_dir: str, target: str) -> str:
+        """Resolve a relationship Target relative to ``base_dir``.
+
+        ``base_dir`` is the directory of the part owning the rels file, e.g.
+        ``ppt/slides`` for ``ppt/slides/_rels/slide2.xml.rels``.
+        """
+        if target.startswith('/'):
+            return target.lstrip('/')
+        parts = [p for p in base_dir.split('/') if p]
+        for seg in target.split('/'):
+            if seg in ('', '.'):
+                continue
+            if seg == '..':
+                if parts:
+                    del parts[-1]
+            else:
+                parts.append(seg)
+        return '/'.join(parts)
+
     with zipfile.ZipFile(src, 'r') as zin:
-        names = set(zin.namelist())
+        entries = zin.namelist()
+        names = set(entries)
         if slide_target not in names:
             return False
 
         # Read existing rels to find the rId for this slide.
-        pres_rels = etree.fromstring(zin.read('ppt/_rels/presentation.xml.rels'))
+        pres_rels = fromstring(zin.read('ppt/_rels/presentation.xml.rels'))
         slide_rId = None
         for child in pres_rels:
-            target = child.get('Target', '').replace('\\', '/')
-            # Rels target is relative to ppt/ dir, e.g. "slides/slide6.xml".
-            if target.endswith(f'/slide{slide_index}.xml') or target == f'slide{slide_index}.xml':
+            if child.get('TargetMode') == 'External':
+                continue
+            # Rels target is relative to the ppt/ dir, e.g. "slides/slide6.xml".
+            if _resolve('ppt', child.get('Target') or '') == slide_target:
                 slide_rId = child.get('Id')
                 break
 
         if not slide_rId:
             return False
 
-        with zipfile.ZipFile(out_path, 'w', zipfile.ZIP_DEFLATED) as zout:
-            for name in names:
+        # Parts that must not be written to the output package.
+        dropped: set[str] = set()
+        for name in entries:
+            if name.startswith('ppt/slides/slide') and name not in keep_slides:
                 # Skip other slide files.
-                if name.startswith('ppt/slides/slide') and name not in keep_slides:
-                    continue
+                dropped.add(name)
+            elif name.startswith('ppt/slides/_rels/') and name not in keep_slides:
                 # Skip other slide rels files.
-                if name.startswith('ppt/slides/_rels/') and name not in keep_slides:
+                dropped.add(name)
+
+        # A notes slide belongs to a slide; drop the ones whose slide is gone
+        # (their own rels point back to the removed slide).
+        for name in entries:
+            if not name.startswith('ppt/notesSlides/_rels/'):
+                continue
+            base_dir = name.rsplit('/_rels/', 1)[0]
+            for rel in fromstring(zin.read(name)):
+                if rel.get('TargetMode') == 'External':
+                    continue
+                if _resolve(base_dir, rel.get('Target') or '') in dropped:
+                    dropped.add(name.replace('/_rels/', '/'))
+                    dropped.add(name)
+                    break
+
+        with zipfile.ZipFile(out_path, 'w', zipfile.ZIP_DEFLATED) as zout:
+            # OPC requires the content-types stream to be the first ZIP item;
+            # the remaining entries keep their original order.
+            for name in sorted(entries, key=lambda n: n != '[Content_Types].xml'):
+                if name in dropped:
                     continue
 
                 data = zin.read(name)
 
-                # Patch presentation.xml — keep only the target slide's sldId.
-                if name == 'ppt/presentation.xml':
-                    root = etree.fromstring(data)
+                if name == '[Content_Types].xml':
+                    # Drop the overrides of the parts that no longer exist.
+                    types_root = fromstring(data)
+                    for child in list(types_root):
+                        if (child.get('PartName') or '').lstrip('/') in dropped:
+                            types_root.remove(child)
+                    data = tostring(types_root, xml_declaration=True,
+                                    encoding='UTF-8', standalone=True)
+
+                elif name == 'ppt/_rels/presentation.xml.rels':
+                    # Drop the relationships to the removed slides.
+                    rels_root = fromstring(data)
+                    for rel in list(rels_root):
+                        if (rel.get('Type') == REL_SLIDE
+                                and rel.get('Id') != slide_rId):
+                            rels_root.remove(rel)
+                    data = tostring(rels_root, xml_declaration=True,
+                                    encoding='UTF-8', standalone=True)
+
+                elif name == 'ppt/presentation.xml':
+                    # Patch presentation.xml — keep only the target slide's sldId.
+                    root = fromstring(data)
                     sldId_lst = root.find(f'{{{NS_P}}}sldIdLst')
                     if sldId_lst is not None:
                         for child in list(sldId_lst):
                             rId = child.get(f'{{{NS_R}}}id')
                             if rId != slide_rId:
                                 sldId_lst.remove(child)
-                    data = etree.tostring(root, xml_declaration=True,
-                                          encoding='UTF-8', standalone=True)
+                    data = tostring(root, xml_declaration=True,
+                                    encoding='UTF-8', standalone=True)
 
                 zout.writestr(name, data)
     return True

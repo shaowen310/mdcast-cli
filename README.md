@@ -33,6 +33,13 @@ pip install -e ".[vector]"
 > /path/outside/repo/mdcast-venv/bin/pip install -e ".[dev]"
 > ```
 >
+> With [uv](https://docs.astral.sh/uv/) — faster, and what this checkout uses:
+>
+> ```bash
+> uv venv --python 3.14 /path/outside/repo/mdcast-venv
+> uv pip install --python /path/outside/repo/mdcast-venv/bin/python -e ".[dev]"
+> ```
+>
 > Then set `python.defaultInterpreterPath` in `.vscode/settings.json` to that
 > interpreter. The `dev` extra pulls in `basedpyright`, `lxml-stubs` and
 > `pytest`; `lxml-stubs` is what lets type checkers resolve the `lxml.etree`

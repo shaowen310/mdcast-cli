@@ -23,6 +23,21 @@ pip install -e .
 pip install -e ".[vector]"
 ```
 
+> **Tip:** If the repository lives in a synced folder (OneDrive, Dropbox, …),
+> create the virtual environment *outside* it and point your editor at it.
+> A `.venv` inside the repo adds hundreds of megabytes of files to the sync
+> queue and can trigger file-lock conflicts:
+>
+> ```bash
+> python -m venv /path/outside/repo/mdcast-venv
+> /path/outside/repo/mdcast-venv/bin/pip install -e ".[dev]"
+> ```
+>
+> Then set `python.defaultInterpreterPath` in `.vscode/settings.json` to that
+> interpreter. The `dev` extra pulls in `basedpyright`, `lxml-stubs` and
+> `pytest`; `lxml-stubs` is what lets type checkers resolve the `lxml.etree`
+> symbols used by the converters.
+
 ## Usage
 
 ### `mdcast docx2md` — Word to Markdown

@@ -25,7 +25,6 @@ MANIFEST
 *.pyc
 __pypackages__/
 .ipynb_checkpoints/
-*.egg-info/
 .env
 .venv
 env/
@@ -54,11 +53,9 @@ coverage.xml
 *.cover
 *.py,cover
 .hypothesis/
-.pytest_cache/
 pids
 *.pid
 logs
-*.log
 *.pstats
 .profile
 *.prof
@@ -91,17 +88,14 @@ nbproject/
 .index
 
 # OS
-.DS_Store
 .DS_Store?
 ._*
 .Spotlight-V100
 .Trashes
 ehthumbs.db
-Thumbs.db
 desktop.ini
 
 # Logs and databases
-*.log
 *.sql
 *.sqlite
 *.sqlite3
@@ -112,11 +106,8 @@ desktop.ini
 *.bak
 *.backup
 *.cache
-*.swp
-*.swo
 
 # Compiled files
-*.pyc
 *.pyo
 *.pyd
 *.class
@@ -124,7 +115,6 @@ desktop.ini
 *.obj
 *.dll
 *.exe
-*.so
 *.dylib
 
 # Package files
@@ -137,9 +127,6 @@ desktop.ini
 *.tar
 *.zip
 *.msi
-
-# Jupyter Notebook
-.ipynb_checkpoints/
 
 # Coverage reports
 htmlcov/

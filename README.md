@@ -157,6 +157,40 @@ from mdcast.converters.md2docx import convert
 out_path = convert("input.md", "out.docx")
 ```
 
+### `mdcast validate` — Validate converter output (CI)
+
+Check that Markdown produced by `docx2md` / `pptx2md` satisfies the deterministic contract:
+
+- anchor comments (`<!-- Page N -->` / `<!-- Slide N -->`) are unique and strictly increasing
+- every image reference resolves to a local file relative to the Markdown document
+
+```bash
+mdcast validate <markdown-or-folder> [<path> ...] [--kind auto|docx2md|pptx2md]
+```
+
+- Accepts a `.md` file or a result folder containing exactly one `.md` (for example the `deck/` folder produced by `pptx2md`)
+- `auto` detects `Page`/`Slide` anchors; use `--kind` to require one form
+- Prints `{"ok": true|false, "results": [...]}` JSON to stdout and violation details to stderr
+- Exits with status `1` on any violation, so it can be called directly from CI
+
+```bash
+mdcast validate report deck
+# → validates report/report.md and deck/deck.md
+
+mdcast validate outputs/deck.md --kind pptx2md
+```
+
+### Library call
+
+```python
+from mdcast.validator import assert_valid_output, validate_output
+
+report = validate_output("deck/deck.md")
+assert report.ok
+
+assert_valid_output("report")  # raises ValidationError on any violation
+```
+
 ## Output contract
 
 The `docx2md` / `pptx2md` converters produce **deterministic** output (no AI rewriting),
@@ -165,18 +199,13 @@ ingestion and RAG pipelines. The detailed `pptx2md` specification is in the
 [pptx2md README](src/mdcast/converters/pptx2md/README.md#output-specification); for
 `docx2md` see the [docx2md README](src/mdcast/converters/docx2md/README.md), and for
 `md2docx` see the [md2docx README](src/mdcast/converters/md2docx/README.md#output-contract).
+Use `mdcast validate` to assert anchor ordering and image resolvability in CI.
 
 ## Roadmap
 
-- [x] `docx2md` — Word (.docx) to Markdown
-- [x] `pptx2md` — PowerPoint (.pptx) to Markdown
 - [x] `md2docx` — Markdown to Word (.docx), symmetric with `docx2md` (idempotent round trip)
 - [x] Deterministic output contract (slide anchors, chunking strategy, field metadata, no-rewrite policy) — see each converter's README
-- [x] Shared utilities and formatting helpers
-      - Extracted common helpers `clean_text()`, `rel_path()` (relative-path normalization), and `prepare_asset_dir()` into `mdcast/converters/common.py`; both converters are wired to them
-      - Image naming and `<!-- Slide N -->` emission are kept converter-specific (their sources differ — docx keys by `rId`/content-type, pptx by `page-XX-img-YY`/blob)
-- [x] Unified CLI entry point `mdcast <format>2md ...` (both converters routed through `mdcast.cli`; legacy `pptx2md` script removed)
+- [x] Output validator: assert the deterministic contract (unique & monotonically increasing anchors, all image references resolvable) for CI
 - [ ] `md2pptx` — Markdown to PowerPoint (.pptx)
 - [ ] `md2docx`: real Word list styles, GFM tables and embedded images (currently degraded to plain text)
 - [ ] Optional speaker-notes extraction (pptx2md already documents a `python-pptx` reference implementation)
-- [ ] Output validator: assert the deterministic contract (unique & monotonically increasing anchors, all image references resolvable) for CI

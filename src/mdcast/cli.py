@@ -82,6 +82,31 @@ def _cmd_md2docx(args: argparse.Namespace) -> None:
     print(json.dumps({"docx_path": str(output_path)}))
 
 
+def _cmd_validate(args: argparse.Namespace) -> None:
+    """Handle ``mdcast validate`` sub-command."""
+    try:
+        from mdcast.validator import validate_output
+    except ImportError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        sys.exit(1)
+
+    try:
+        reports = [validate_output(path, kind=args.kind) for path in args.paths]
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        sys.exit(1)
+
+    ok = all(report.ok for report in reports)
+    print(json.dumps({"ok": ok, "results": [r.to_dict() for r in reports]}))
+    if ok:
+        print(f"Validated {len(reports)} output(s)", file=sys.stderr)
+    else:
+        for report in reports:
+            for issue in report.issues:
+                print(f"{report.md_path}: {issue}", file=sys.stderr)
+        sys.exit(1)
+
+
 def main(argv: list[str] | None = None) -> None:
     """Main CLI entry point (console_scripts: ``mdcast``)."""
     parser = argparse.ArgumentParser(
@@ -146,6 +171,24 @@ def main(argv: list[str] | None = None) -> None:
         help="Path to output .docx file (default: <input_stem>.docx)",
     )
     m2d.set_defaults(func=_cmd_md2docx)
+
+    # --- validate ---
+    v = sub.add_parser(
+        "validate",
+        help="Validate deterministic *2md Markdown output (for CI)",
+    )
+    _ = v.add_argument(
+        "paths",
+        nargs="+",
+        help="Markdown file(s) or result folder(s) to validate",
+    )
+    _ = v.add_argument(
+        "--kind",
+        choices=["auto", "docx2md", "pptx2md"],
+        default="auto",
+        help="Anchor kind to require (default: auto-detect Page/Slide)",
+    )
+    v.set_defaults(func=_cmd_validate)
 
     args = parser.parse_args(argv)
     args.func(args)

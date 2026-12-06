@@ -41,9 +41,14 @@ from mdcast.converters.md2docx.converter import (
     _is_page_anchor,  # pyright: ignore[reportPrivateUsage]
     _is_toc_placeholder_token,  # pyright: ignore[reportPrivateUsage]
     _last_content_index,  # pyright: ignore[reportPrivateUsage]
-    _list_prefix,  # pyright: ignore[reportPrivateUsage]
     _render_inline,  # pyright: ignore[reportPrivateUsage]
     _set_bottom_border,  # pyright: ignore[reportPrivateUsage]
+)
+from mdcast.converters.md2docx.lists import (
+    find_list_style_id,
+    get_or_create_num_id,
+    restart_numbering,
+    set_list_numbering,
 )
 
 if TYPE_CHECKING:
@@ -118,6 +123,7 @@ class TemplateData:
     styles: dict[str, str]
     prototypes: dict[str, Any]
     images: dict[str, dict[str, str]]
+    numbering: dict[str, dict[str, Any]]
     content_start: str
     toc_instruction: str
     start_marker: Any
@@ -132,7 +138,17 @@ def _normalise(text: str) -> str:
     return clean_text(text).casefold()
 
 
-def _load_metadata(path: Path) -> tuple[Any, dict[str, str], dict[str, Any], dict[str, dict[str, str]], str, str]:
+def _load_metadata(
+    path: Path,
+) -> tuple[
+    Any,
+    dict[str, str],
+    dict[str, Any],
+    dict[str, dict[str, str]],
+    dict[str, dict[str, Any]],
+    str,
+    str,
+]:
     from zipfile import ZipFile
 
     with ZipFile(path) as archive:
@@ -169,6 +185,24 @@ def _load_metadata(path: Path) -> tuple[Any, dict[str, str], dict[str, Any], dic
         if key and value:
             styles[key] = value
 
+    numbering: dict[str, dict[str, Any]] = {}
+    numbering_el = metadata_root.find(f"{{{TEMPLATE_NAMESPACE}}}numbering")
+    if numbering_el is not None:
+        for num in numbering_el.iter(f"{{{TEMPLATE_NAMESPACE}}}num"):
+            num_id = num.get("id")
+            if not num_id:
+                continue
+            levels: dict[str, str] = {}
+            for level in num.iter(f"{{{TEMPLATE_NAMESPACE}}}level"):
+                ilvl = level.get("ilvl")
+                fmt = level.get("numFmt")
+                if ilvl and fmt:
+                    levels[ilvl] = fmt
+            numbering[num_id] = {
+                "abstractId": num.get("abstractId") or "",
+                "levels": levels,
+            }
+
     images: dict[str, dict[str, str]] = {}
     for image in metadata_root.iter(f"{{{TEMPLATE_NAMESPACE}}}image"):
         rid = image.get("id")
@@ -192,6 +226,7 @@ def _load_metadata(path: Path) -> tuple[Any, dict[str, str], dict[str, Any], dic
         styles,
         prototypes,
         images,
+        numbering,
         child_text("contentStart"),
         child_text("tocInstruction"),
     )
@@ -203,9 +238,15 @@ def load_template(path: str | Path) -> TemplateData:
     if not template_path.exists():
         raise FileNotFoundError(f"Template file not found: {template_path}")
 
-    _, styles, prototypes, images, content_start, toc_instruction = _load_metadata(
-        template_path
-    )
+    (
+        _,
+        styles,
+        prototypes,
+        images,
+        numbering,
+        content_start,
+        toc_instruction,
+    ) = _load_metadata(template_path)
     document = Document(str(template_path))
     body: Any = cast("Any", document.element).body
 
@@ -243,6 +284,7 @@ def load_template(path: str | Path) -> TemplateData:
         styles=styles,
         prototypes=prototypes,
         images=images,
+        numbering=numbering,
         content_start=content_start,
         toc_instruction=toc_instruction,
         start_marker=start_marker,
@@ -471,14 +513,29 @@ def _render_paragraph(
     inline: Token | None,
     md_dir: Path,
     ctx: _BlockContext,
-    prefix: str = "",
 ) -> None:
-    element, baseline = _paragraph_for(template, "body")
+    key = "body"
+    if ctx.list_stack:
+        entry = ctx.list_stack[-1]
+        kind = "ordered" if entry["ordered"] else "bullet"
+        level = len(ctx.list_stack) - 1
+        for candidate in (f"list:{kind}:{level}", f"list:{kind}"):
+            if candidate in template.prototypes:
+                key = candidate
+                break
+
+    element, baseline = _paragraph_for(template, key)
     paragraph = _paragraph(template, element)
-    _apply_indent(paragraph, ctx)
-    if prefix:
-        run = paragraph.add_run(prefix)
-        _merge_baseline_rPr(run, baseline)
+    if ctx.list_stack:
+        entry = ctx.list_stack[-1]
+        set_list_numbering(
+            element,
+            int(entry["num_id"]),
+            len(ctx.list_stack) - 1,
+            template.styles.get("list") or find_list_style_id(template.document),
+        )
+    else:
+        _apply_indent(paragraph, ctx)
     _render_inline_with_baseline(
         paragraph,
         inline.children if inline is not None else None,
@@ -670,9 +727,7 @@ def render_blocks(
             if image is not None:
                 _render_image_block(template, image, md_dir)
             else:
-                _render_paragraph(
-                    template, inline, md_dir, ctx, prefix=_list_prefix(ctx)
-                )
+                _render_paragraph(template, inline, md_dir, ctx)
             index += 3 if token_type == "paragraph_open" else 1
             continue
 
@@ -706,8 +761,25 @@ def render_blocks(
             continue
 
         if token_type in ("bullet_list_open", "ordered_list_open"):
+            ordered = token_type == "ordered_list_open"
+            raw_start = (token.attrs or {}).get("start", "1") if ordered else "1"
+            try:
+                start = int(raw_start)
+            except (TypeError, ValueError):
+                start = 1
+            level = len(ctx.list_stack)
+            num_id = get_or_create_num_id(
+                template.document, template.numbering, ordered=ordered, level=level
+            )
+            if ordered:
+                num_id = restart_numbering(template.document, num_id, start)
             ctx.list_stack.append(
-                {"ordered": token_type == "ordered_list_open", "counter": 0}
+                {
+                    "ordered": ordered,
+                    "counter": start - 1,
+                    "num_id": num_id,
+                    "start": start,
+                }
             )
             index += 1
             continue

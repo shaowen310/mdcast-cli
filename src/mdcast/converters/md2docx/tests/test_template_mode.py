@@ -186,11 +186,19 @@ def test_no_template_placeholder_becomes_word_field(tmp_path: Path):
 
 
 _REPO_ROOT = Path(__file__).resolve().parents[5]
-_DIGIPLUS_DOCX = (
+_DIGIPLUS_CANDIDATES = (
     _REPO_ROOT
     / "tests"
     / "cache"
-    / "Digiplus ERP User Manual - General -v1.docx"
+    / "Digiplus ERP User Manual - General -v1.docx",
+    _REPO_ROOT
+    / "tests"
+    / "cache"
+    / "Digiplus_ERP_User_Manual-General-v1.docx",
+)
+_DIGIPLUS_DOCX = next(
+    (candidate for candidate in _DIGIPLUS_CANDIDATES if candidate.exists()),
+    _DIGIPLUS_CANDIDATES[0],
 )
 
 

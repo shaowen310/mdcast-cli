@@ -47,7 +47,7 @@ shapes, extracting these item types:
 |-----------|-------------|
 | **Heading** (style `Heading N`) | Rendered as `#` / `##` etc. — preserves hierarchy |
 | **Paragraph** | Plain text with inline formatting converted to Markdown (`**bold**`, `*italic*`, `` `code` ``) |
-| **List** (bulleted / numbered) | Rendered as proper Markdown list syntax with nesting |
+| **List** (bulleted / numbered) | Resolved from Word numbering definitions and rendered as proper Markdown list syntax with nesting |
 | **Table** | Cell text extracted row-by-row, rendered as a GFM Markdown table |
 | **Inline image** | Extracted to `img/rIdX.ext` |
 | **Page break** | Rendered as a `---` horizontal rule |

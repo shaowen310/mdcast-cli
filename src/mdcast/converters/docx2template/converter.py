@@ -249,8 +249,66 @@ def _table_column_count(table: Any) -> int:
     return count
 
 
+def _parse_numbering(numbering_root: Any) -> dict[str, dict[str, Any]]:
+    """Map each ``w:num`` ID to its abstract definition and level formats."""
+    abstract_levels: dict[str, dict[str, str]] = {}
+    for abstract in numbering_root.findall(qn("w:abstractNum")):
+        abstract_id = abstract.get(qn("w:abstractNumId"))
+        if abstract_id is None:
+            continue
+        levels: dict[str, str] = {}
+        for level in abstract.findall(qn("w:lvl")):
+            ilvl = level.get(qn("w:ilvl"))
+            fmt = level.find(qn("w:numFmt"))
+            if ilvl is not None and fmt is not None:
+                levels[ilvl] = fmt.get(qn("w:val")) or ""
+        abstract_levels[abstract_id] = levels
+
+    catalog: dict[str, dict[str, Any]] = {}
+    for num in numbering_root.findall(qn("w:num")):
+        num_id = num.get(qn("w:numId"))
+        abstract = num.find(qn("w:abstractNumId"))
+        abstract_id = abstract.get(qn("w:val")) if abstract is not None else None
+        if num_id is None or abstract_id is None:
+            continue
+        catalog[num_id] = {
+            "abstractId": abstract_id,
+            "levels": abstract_levels.get(abstract_id, {}),
+        }
+    return catalog
+
+
+def _list_kind(
+    numbering: dict[str, dict[str, Any]], num_id: str | None, level: str
+) -> str | None:
+    if num_id is None:
+        return None
+    info = numbering.get(num_id)
+    if info is None:
+        return None
+    levels = cast("dict[str, str]", info.get("levels") or {})
+    fmt: str | None = levels.get(level)
+    if fmt == "bullet":
+        return "bullet"
+    if fmt in {
+        "decimal",
+        "decimalZero",
+        "upperLetter",
+        "lowerLetter",
+        "upperRoman",
+        "lowerRoman",
+        "ordinal",
+        "cardinalText",
+        "ordinalText",
+    }:
+        return "ordered"
+    return None
+
+
 def _catalog_prototypes(
-    elements: list[Any], styles: dict[str, dict[str, Any]]
+    elements: list[Any],
+    styles: dict[str, dict[str, Any]],
+    numbering: dict[str, dict[str, Any]],
 ) -> dict[str, str]:
     prototypes: dict[str, str] = {}
 
@@ -266,6 +324,21 @@ def _catalog_prototypes(
         text = _element_text(element).strip()
         rids = _paragraph_rids(element)
         level = _heading_level(element, styles)
+
+        p_pr = element.find(qn("w:pPr"))
+        num_pr = p_pr.find(qn("w:numPr")) if p_pr is not None else None
+        if num_pr is not None and level == 0:
+            num_el = num_pr.find(qn("w:numId"))
+            ilvl_el = num_pr.find(qn("w:ilvl"))
+            num_id = num_el.get(qn("w:val")) if num_el is not None else None
+            ilvl = ilvl_el.get(qn("w:val")) if ilvl_el is not None else "0"
+            kind = _list_kind(numbering, num_id, ilvl)
+            if kind:
+                _ = prototypes.setdefault(
+                    f"list:{kind}:{ilvl}", _prototype_xml(element)
+                )
+                _ = prototypes.setdefault(f"list:{kind}", _prototype_xml(element))
+                continue
 
         if level and text:
             _ = prototypes.setdefault(f"heading{level}", _prototype_xml(element))
@@ -324,6 +397,8 @@ def _style_id_map(styles: dict[str, dict[str, Any]]) -> dict[str, str]:
         match = re.match(r"(?:heading|标题)\s*(\d+)", name, re.IGNORECASE)
         if match:
             mapped[f"heading{min(int(match.group(1)), 6)}"] = style_id
+        if name.strip().casefold().replace(" ", "") in {"listparagraph", "list"}:
+            _ = mapped.setdefault("list", style_id)
         if info.get("default") and not mapped.get("normal"):
             mapped["normal"] = style_id
     return mapped
@@ -364,6 +439,7 @@ def _build_metadata(
     styles: dict[str, str],
     prototypes: dict[str, str],
     images: dict[str, dict[str, str]],
+    numbering: dict[str, dict[str, Any]],
 ) -> bytes:
     meta = etree.Element(
         f"{{{TEMPLATE_NAMESPACE}}}mdcastTemplate",
@@ -384,6 +460,18 @@ def _build_metadata(
         style = etree.SubElement(styles_el, f"{{{TEMPLATE_NAMESPACE}}}style")
         style.set("key", key)
         style.set("id", value)
+
+    numbering_el = etree.SubElement(meta, f"{{{TEMPLATE_NAMESPACE}}}numbering")
+    for num_id, info in numbering.items():
+        num = etree.SubElement(numbering_el, f"{{{TEMPLATE_NAMESPACE}}}num")
+        num.set("id", num_id)
+        num.set("abstractId", str(info.get("abstractId") or ""))
+        levels_el = etree.SubElement(num, f"{{{TEMPLATE_NAMESPACE}}}levels")
+        levels = cast("dict[str, str]", info.get("levels") or {})
+        for ilvl, fmt in levels.items():
+            level = etree.SubElement(levels_el, f"{{{TEMPLATE_NAMESPACE}}}level")
+            level.set("ilvl", str(ilvl))
+            level.set("numFmt", str(fmt))
 
     images_el = etree.SubElement(meta, f"{{{TEMPLATE_NAMESPACE}}}images")
     for rid, info in images.items():
@@ -521,6 +609,11 @@ def convert(
     document = etree.fromstring(parts["word/document.xml"])
     styles_root = etree.fromstring(parts["word/styles.xml"])
     rels_root = etree.fromstring(parts["word/_rels/document.xml.rels"])
+    numbering_root = (
+        etree.fromstring(parts["word/numbering.xml"])
+        if "word/numbering.xml" in parts
+        else None
+    )
     body = document.find(qn("w:body"))
     if body is None:
         raise TemplateError("Source document has no w:body element")
@@ -541,8 +634,9 @@ def convert(
     if start_index >= final_section_index:
         raise TemplateError("Replaceable body is empty or after the final section")
 
+    numbering = _parse_numbering(numbering_root) if numbering_root is not None else {}
     replaceable = children[start_index:final_section_index]
-    prototypes = _catalog_prototypes(replaceable, style_map)
+    prototypes = _catalog_prototypes(replaceable, style_map, numbering)
     relationships = _parse_relationships(rels_root)
     images = _catalog_images(replaceable, relationships)
 
@@ -567,6 +661,7 @@ def convert(
         styles=_style_id_map(style_map),
         prototypes=prototypes,
         images=images,
+        numbering=numbering,
     )
     parts, new_parts = _add_metadata_part(parts, metadata)
     _write_docx(template, infos, parts, new_parts)

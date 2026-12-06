@@ -169,6 +169,7 @@ mdcast md2docx <input.md> [output.docx] [--template <template.docx>]
 - `<output.docx>` is optional; defaults to the source file's name with a `.docx` extension
 - `--template` renders into a template made by `docx2template`, preserving the original formatting and Word TOC field
 - `<!-- TOC -->` becomes a real Word TOC field in no-template mode
+- Lists are real Word numbering paragraphs; `--template` also renders GFM tables and embedded images with the template's formatting, while no-template mode degrades them to plain text
 - Prints `{"docx_path": "..."}` JSON to stdout
 
 **Examples:**
@@ -243,7 +244,6 @@ Use `mdcast validate` to assert anchor ordering and image resolvability in CI.
 - [x] `docx2template` + `md2docx --template` — render Markdown into a source-format template with an untouched Word TOC field
 - [x] Deterministic output contract (slide anchors, chunking strategy, field metadata, no-rewrite policy) — see each converter's README
 - [x] Output validator: assert the deterministic contract (unique & monotonically increasing anchors, all image references resolvable) for CI
+- [x] `md2docx`: real Word list styles (both modes), GFM tables and embedded images (template mode)
 - [ ] `md2pptx` — Markdown to PowerPoint (.pptx)
-- [x] `md2docx --template`: GFM tables and embedded images (no-template mode still degrades them to plain text)
-- [ ] `md2docx`: real Word list styles (template and no-template modes still render lists with markers and indentation)
 - [ ] Optional speaker-notes extraction (pptx2md already documents a `python-pptx` reference implementation)

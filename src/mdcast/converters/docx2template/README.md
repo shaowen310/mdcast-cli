@@ -13,8 +13,8 @@ The template keeps the source document's formatting instead of recreating it:
 
 Only the replaceable main body is removed. Two zero-width bookmarks
 (`_mdcast_body_start` / `_mdcast_body_end`) mark where `md2docx` inserts new
-content. A custom XML part stores the format prototypes collected from the
-removed body.
+content. A custom XML part stores the collected style, image and numbering
+metadata, plus the format prototypes collected from the removed body.
 
 ## Quick start
 
@@ -61,10 +61,27 @@ refreshes the field.
 `docx2md` emits `<!-- TOC -->` for such fields. `md2docx --template` ignores
 that placeholder because the template already owns the real field.
 
+## Lists and numbering
+
+`docx2template` keeps `word/numbering.xml` and records each `numId`, its
+`abstractNumId` and per-level number formats (bullet, decimal, etc.) in the
+custom XML metadata. It also catalogs list paragraph prototypes by list kind
+and nesting level. `md2docx --template` prefers those `numId`s and prototypes
+for generated Markdown lists, so bullets, numbering and indents follow the
+source document. If no suitable definition is present, it reuses a definition
+from the document or creates default bullet/decimal numbering.
+
+Ordered lists whose Markdown start value is greater than 1 use a separate
+numbering instance with `w:startOverride`, leaving the source numbering
+definitions unchanged.
+
 ## Limitations
 
 - Format prototypes are cloned from the removed body. If the source body has no
-  representative table, `md2docx` falls back to a grid-style table.
+  representative table, `md2docx` falls back to a grid-style table. If it has
+  no representative list paragraph, list numbering still works but markers and
+  indentation come from the available numbering definitions or generated
+  defaults.
 - Images whose Markdown filename contains `rIdN` reuse the template's original
   media and display size; other images are embedded from the referenced file.
 - The fixed front matter in Markdown is ignored in template mode. Regenerate

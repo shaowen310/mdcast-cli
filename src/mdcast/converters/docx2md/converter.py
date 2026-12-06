@@ -17,7 +17,7 @@ import importlib
 import re
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, cast, final
+from typing import TYPE_CHECKING, Any, Final, cast, final
 
 from mdcast.converters.common import (
     TOC_PLACEHOLDER,
@@ -215,16 +215,89 @@ def _list_level(paragraph: Paragraph) -> int:
     return 0
 
 
-def _is_numbered_list(paragraph: Paragraph) -> bool:
-    """Heuristic: if ``numPr`` → ``numFmt`` is ``decimal`` or ``lowerLetter``,
-    treat as numbered list, otherwise bullet."""
-    numPr = paragraph._element.find(".//{http://schemas.openxmlformats.org/wordprocessingml/2006/main}numPr")  # pyright: ignore[reportPrivateUsage]
-    if numPr is None:
+_ORDERED_NUM_FORMATS: frozenset[str] = frozenset(
+    {
+        "decimal",
+        "decimalZero",
+        "upperLetter",
+        "lowerLetter",
+        "upperRoman",
+        "lowerRoman",
+        "ordinal",
+        "cardinalText",
+        "ordinalText",
+    }
+)
+
+
+def _numbering_map(doc: Any) -> dict[str, dict[str, str]]:
+    """Map ``numId`` → ``{ilvl: numFmt}`` from ``word/numbering.xml``."""
+    try:
+        root = doc.part.numbering_part.element
+    except (AttributeError, KeyError):
+        return {}
+
+    abstract_levels: dict[str, dict[str, str]] = {}
+    for abstract in root.findall(qn("w:abstractNum")):
+        abstract_id = abstract.get(qn("w:abstractNumId"))
+        if abstract_id is None:
+            continue
+        levels: dict[str, str] = {}
+        for level in abstract.findall(qn("w:lvl")):
+            ilvl = level.get(qn("w:ilvl"))
+            fmt = level.find(qn("w:numFmt"))
+            if ilvl is not None and fmt is not None:
+                levels[ilvl] = fmt.get(qn("w:val")) or ""
+        abstract_levels[abstract_id] = levels
+
+    result: dict[str, dict[str, str]] = {}
+    for num in root.findall(qn("w:num")):
+        num_id = num.get(qn("w:numId"))
+        abstract = num.find(qn("w:abstractNumId"))
+        abstract_id = abstract.get(qn("w:val")) if abstract is not None else None
+        if num_id and abstract_id:
+            result[num_id] = abstract_levels.get(abstract_id, {})
+    return result
+
+
+def _is_numbered_list(paragraph: Paragraph, numbering: dict[str, dict[str, str]]) -> bool:
+    """True when a paragraph's ``numPr`` resolves to an ordered format."""
+    num_pr = paragraph._element.find(  # pyright: ignore[reportPrivateUsage]
+        ".//{http://schemas.openxmlformats.org/wordprocessingml/2006/main}numPr"
+    )
+    if num_pr is None:
         return False
-    numFmt = numPr.find("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}numFmt")
-    if numFmt is not None:
-        val = numFmt.get("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}val", "")
-        return val in ("decimal", "lowerLetter", "upperLetter", "lowerRoman", "upperRoman")
+
+    num_id_el = num_pr.find(
+        "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}numId"
+    )
+    num_id = (
+        num_id_el.get("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}val")
+        if num_id_el is not None
+        else None
+    )
+    ilvl_el = num_pr.find(
+        "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}ilvl"
+    )
+    ilvl = (
+        ilvl_el.get("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}val")
+        if ilvl_el is not None
+        else "0"
+    )
+    if num_id:
+        fmt = numbering.get(num_id, {}).get(ilvl or "0", "")
+        if fmt:
+            return fmt.casefold() in _ORDERED_NUM_FORMATS
+
+    # Fallback for documents that put numFmt directly under numPr.
+    num_fmt = num_pr.find(
+        "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}numFmt"
+    )
+    if num_fmt is not None:
+        val = num_fmt.get(
+            "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}val", ""
+        )
+        return val.casefold() in _ORDERED_NUM_FORMATS
     return False
 
 
@@ -720,6 +793,7 @@ def convert(
         raise FileNotFoundError(f"Input file not found: {input_path}")
 
     doc = Document(str(input_path))
+    numbering = _numbering_map(doc)
 
     output_path, asset_dir = resolve_output_paths(input_path, output_path, asset_dir)
 
@@ -807,7 +881,7 @@ def convert(
             # Check for list item
             list_lvl = _list_level(para)
             if list_lvl >= 0:
-                is_numbered = _is_numbered_list(para)
+                is_numbered = _is_numbered_list(para, numbering)
                 indent = "  " * list_lvl
                 prefix = "1. " if is_numbered else "- "
                 if text:

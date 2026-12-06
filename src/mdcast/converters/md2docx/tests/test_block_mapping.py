@@ -99,18 +99,18 @@ def test_fenced_code_block_is_monospaced():
     assert para.text == "foo()"
 
 
-def test_list_content_is_preserved():
-    """Lists are not converted to Word list styles yet, but their text must
-    not be lost."""
+def test_list_content_is_preserved_as_real_word_list():
     doc = _doc_for("- one\n- two\n")
-    texts = [p.text for p in doc.paragraphs]
-    assert texts == ["- one", "- two"]
+    paragraphs = doc.paragraphs
+    assert [p.text for p in paragraphs] == ["one", "two"]
+    assert all("w:numPr" in p._p.xml for p in paragraphs)  # pyright: ignore[reportPrivateUsage]
 
 
-def test_ordered_list_content_is_preserved():
+def test_ordered_list_content_is_preserved_as_real_word_list():
     doc = _doc_for("1. one\n2. two\n")
-    texts = [p.text for p in doc.paragraphs]
-    assert texts == ["1. one", "2. two"]
+    paragraphs = doc.paragraphs
+    assert [p.text for p in paragraphs] == ["one", "two"]
+    assert all("w:numPr" in p._p.xml for p in paragraphs)  # pyright: ignore[reportPrivateUsage]
 
 
 def test_table_content_is_preserved_as_text():

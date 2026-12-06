@@ -15,8 +15,11 @@ Behavior:
   hyperlinks → a real ``w:hyperlink`` element with an external relationship.
 - A ``<!-- Page N -->`` anchor (as emitted by ``docx2md`` before every
   heading) turns into a page break before the following block.
-- Constructs outside the supported set (lists, tables, images, …) are
-  *degraded but never dropped*: their text is preserved as plain paragraphs.
+- Bullet and ordered lists become real Word numbering paragraphs
+  (``w:numPr``); template numbering definitions are reused when available.
+- GFM tables and images are native Word objects in template mode. In
+  no-template mode they degrade to plain text: table markup becomes paragraph
+  text and images keep their alt text.
 
 The mapping is the exact inverse of the ``docx2md`` output contract, so
 ``md2docx`` → ``docx2md`` is idempotent.
@@ -40,6 +43,12 @@ from docx.oxml.ns import qn
 from docx.shared import Inches
 
 from mdcast.converters.common import is_punct_or_space, is_toc_placeholder
+from mdcast.converters.md2docx.lists import (
+    find_list_style_id,
+    get_or_create_num_id,
+    restart_numbering,
+    set_list_numbering,
+)
 
 if TYPE_CHECKING:
     from docx.text.paragraph import Paragraph
@@ -53,8 +62,7 @@ _PAGE_ANCHOR_RE: Final[re.Pattern[str]] = re.compile(
     r"^<!--\s*Page\s+\d+\s*-->$", re.IGNORECASE
 )
 
-# Indentation used for the degraded rendering of nested lists / block quotes.
-_LIST_INDENT_IN: Final[float] = 0.25
+# Indentation used for the degraded rendering of block quotes.
 _QUOTE_INDENT_IN: Final[float] = 0.5
 
 # URL schemes that must never become a clickable external relationship.
@@ -334,24 +342,11 @@ def _render_inline(
 
 
 def _apply_indent(paragraph: Paragraph, ctx: _BlockContext) -> None:
-    """Indent *paragraph* according to the current list / quote context."""
-    if ctx.list_stack:
-        depth = len(ctx.list_stack)
-        paragraph.paragraph_format.left_indent = Inches(_LIST_INDENT_IN * depth)
-    elif ctx.quote_depth:
+    """Indent *paragraph* for block quotes; Word numbering owns list indents."""
+    if ctx.quote_depth:
         paragraph.paragraph_format.left_indent = Inches(
             _QUOTE_INDENT_IN * ctx.quote_depth
         )
-
-
-def _list_prefix(ctx: _BlockContext) -> str:
-    """Return the degraded list marker for the current list item."""
-    if not ctx.list_stack:
-        return ""
-    entry = ctx.list_stack[-1]
-    if entry["ordered"]:
-        return f"{entry['counter']}. "
-    return "- "
 
 
 def _new_paragraph(doc: Any, ctx: _BlockContext) -> Paragraph:
@@ -382,11 +377,16 @@ def _render_heading(
 
 
 def _render_paragraph(doc: Any, inline: Token | None, ctx: _BlockContext) -> None:
-    """Render a paragraph block (also used for degraded lists and quotes)."""
+    """Render a paragraph block, using Word numbering for list items."""
     paragraph = _new_paragraph(doc, ctx)
-    prefix = _list_prefix(ctx)
-    if prefix:
-        _add_run(paragraph, prefix)
+    if ctx.list_stack:
+        entry = ctx.list_stack[-1]
+        set_list_numbering(
+            paragraph._p,  # pyright: ignore[reportPrivateUsage]
+            int(entry["num_id"]),
+            len(ctx.list_stack) - 1,
+            find_list_style_id(doc),
+        )
     if inline is not None:
         _render_inline(paragraph, inline.children)
 
@@ -558,8 +558,23 @@ def _render_blocks(doc: Any, tokens: list[Token]) -> None:
             continue
 
         if ttype in ("bullet_list_open", "ordered_list_open"):
+            ordered = ttype == "ordered_list_open"
+            raw_start = (tok.attrs or {}).get("start", "1") if ordered else "1"
+            try:
+                start = int(raw_start)
+            except (TypeError, ValueError):
+                start = 1
+            level = len(ctx.list_stack)
+            num_id = get_or_create_num_id(doc, None, ordered=ordered, level=level)
+            if ordered:
+                num_id = restart_numbering(doc, num_id, start)
             ctx.list_stack.append(
-                {"ordered": ttype == "ordered_list_open", "counter": 0}
+                {
+                    "ordered": ordered,
+                    "counter": start - 1,
+                    "num_id": num_id,
+                    "start": start,
+                }
             )
             idx += 1
             continue

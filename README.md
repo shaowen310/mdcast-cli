@@ -244,5 +244,6 @@ Use `mdcast validate` to assert anchor ordering and image resolvability in CI.
 - [x] Deterministic output contract (slide anchors, chunking strategy, field metadata, no-rewrite policy) — see each converter's README
 - [x] Output validator: assert the deterministic contract (unique & monotonically increasing anchors, all image references resolvable) for CI
 - [ ] `md2pptx` — Markdown to PowerPoint (.pptx)
-- [ ] `md2docx`: real Word list styles, GFM tables and embedded images (currently degraded to plain text)
+- [x] `md2docx --template`: GFM tables and embedded images (no-template mode still degrades them to plain text)
+- [ ] `md2docx`: real Word list styles (template and no-template modes still render lists with markers and indentation)
 - [ ] Optional speaker-notes extraction (pptx2md already documents a `python-pptx` reference implementation)

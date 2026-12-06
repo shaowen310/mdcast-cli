@@ -69,10 +69,11 @@ output faithful to what users actually see in PowerPoint:
    FIRST**, then the cropped **rendered image** of the flowchart is appended.
    This keeps the descriptive copy readable in plain-text / RAG pipelines
    while the diagram itself is preserved as a picture (its node text is not
-   parsed, as that proved unreliable). A slide is treated as split only
-   when some non-title text sits clearly to the **left** of the diagram
-   bbox (beyond a clearance margin). A slide whose entire body *is* the
-   flowchart is emitted as the cropped image alone.
+   parsed, as that proved unreliable). A slide is treated as split when
+   some non-title text sits clearly to the **left** of or **above** the
+   diagram bbox (beyond a clearance margin). This includes full-width text
+   placeholders above a small flowchart, which have no left-side gap. A slide
+   whose entire body *is* the flowchart is emitted as the cropped image alone.
 
 LibreOffice is auto-detected in PATH, `LIBREOFFICE_PATH` env var, or common
 install locations.

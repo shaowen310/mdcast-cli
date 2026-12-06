@@ -1006,15 +1006,15 @@ def convert(input_pptx: str, output_md: str | None = None,
                     md_lines.append(f'## {title_text}')
                 # Split the slide into explanatory text (which lives OUTSIDE
                 # the diagram — typically the left-hand "业务场景" / "流程说明"
-                # columns and any captions) and the flowchart itself. The
-                # explanatory text is emitted as paragraphs FIRST, then the
-                # cropped flowchart image is appended, so the descriptive copy
-                # is never interleaved with — or buried under — the diagram.
-                # Flowchart node labels are rendered inside the image and are
-                # intentionally NOT dumped as loose text.
+                # columns, a full-width breadcrumb above the diagram, or any
+                # captions) and the flowchart itself. The explanatory text is
+                # emitted as paragraphs FIRST, then the cropped flowchart image
+                # is appended, so the descriptive copy is never interleaved
+                # with — or buried under — the diagram. Flowchart node labels
+                # are rendered inside the image and are intentionally NOT
+                # dumped as loose text.
                 fb = flowchart_bbox.get(pi)
-                # Clearance (EMU) used to decide a text block is a side column
-                # rather than text that lives inside the diagram.
+                # Clearance (EMU) used to decide text is outside the diagram.
                 gap = int(0.08 * slide_w) if slide_w else 0
 
                 def _overlaps_diagram(it: SlideItem) -> bool:
@@ -1026,23 +1026,31 @@ def convert(input_pptx: str, output_md: str | None = None,
                     ib = it_ + it.get('h', 0)
                     return not (ir < fb[0] or il > fb[2] or ib < fb[1] or it_ > fb[3])
 
-                # A "split" slide carries a left caption column separated from
-                # the flowchart by a real gap. On those slides the explanatory
-                # text is pulled out and emitted BEFORE the diagram. On a pure
-                # flowchart slide (the whole slide IS the diagram) nothing
-                # extra is emitted — the rendered image already carries the
-                # swimlane headers, node labels and all other content.
-                split = False
-                if fb is not None:
-                    text_rights = [
-                        it.get('left', 0) + it.get('w', 0)
-                        for it in items
-                        if it['kind'] == 'text'
-                        and it.get('text', '').strip()
-                        and it.get('text', '').strip() != title_text.strip()
-                    ]
-                    if text_rights and min(text_rights) < fb[0] - gap:
-                        split = True
+                def _outside_diagram(it: SlideItem) -> bool:
+                    if fb is None:
+                        return False
+                    left = it.get('left', 0)
+                    top = it.get('top', 0)
+                    right = left + it.get('w', 0)
+                    # A full-width placeholder above a small flowchart has no
+                    # left-side gap, so compare its start against the top edge
+                    # as well as its right edge against the left edge.
+                    return right < fb[0] - gap or top < fb[1] - gap
+
+                # A "split" slide carries explanatory text separated from the
+                # flowchart by a real gap. On those slides that text is pulled
+                # out and emitted BEFORE the diagram. On a pure flowchart slide
+                # (the whole slide IS the diagram) nothing extra is emitted —
+                # the rendered image already carries the swimlane headers,
+                # node labels and all other content.
+                outside_text = [
+                    it for it in items
+                    if it['kind'] == 'text'
+                    and it.get('text', '').strip()
+                    and it.get('text', '').strip() != title_text.strip()
+                    and _outside_diagram(it)
+                ]
+                split = bool(outside_text)
 
                 descriptive: list[SlideItem] = []
                 for it in items:
@@ -1058,10 +1066,9 @@ def convert(input_pptx: str, output_md: str | None = None,
                     assert fb is not None
                     # Explanatory copy = free text boxes (captions /
                     # descriptions) plus any shape text that sits clearly to
-                    # the LEFT of the flowchart (a side column). Everything
-                    # else lives inside the diagram and is left to the image.
-                    if (it.get('st') == TEXT_BOX
-                            or it.get('left', 0) < fb[0] - gap):
+                    # the LEFT of, or ABOVE, the flowchart. Everything else
+                    # lives inside the diagram and is left to the image.
+                    if (it.get('st') == TEXT_BOX or _outside_diagram(it)):
                         descriptive.append(it)
 
                 # Pair short "section labels" with the descriptive paragraphs

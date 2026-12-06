@@ -52,12 +52,13 @@ pip install -e ".[vector]"
 Convert a `.docx` file to Markdown and extract all images into an `img/` subfolder of the result folder.
 
 ```bash
-mdcast docx2md <input.docx> [output_dir] [--asset-dir <dir>]
+mdcast docx2md <input.docx> [output_dir] [--asset-dir <dir>] [--toc-placeholder <comment>]
 ```
 
 - `<output_dir>` is optional; defaults to `<input_stem>/` next to the source file, with the Markdown named `<input_stem>.md`
 - An explicit `.md` file path is still accepted as the second argument
 - Extracted images go to `<result_dir>/img/` (override with `--asset-dir`)
+- A real Word TOC field is replaced by `<!-- TOC -->` instead of its cached entries (override with `--toc-placeholder`; pass an empty string to keep cached entries)
 - Prints `{"md_path": "...", "by_page": {...}}` JSON to stdout
 
 **Examples:**
@@ -78,6 +79,35 @@ from mdcast.converters.docx2md import convert
 md_path, by_page = convert("input.docx")
 # → input/input.md + input/img/
 # by_page == {1: ["rId4.png", ...], 2: [...], ...}
+```
+
+### `mdcast docx2template` — Word to reusable template
+
+Build a `.docx` template that keeps the source document's styles, numbering,
+theme, headers/footers, images, section properties and Word TOC field. Only
+the replaceable main body is removed and marked for `md2docx`.
+
+```bash
+mdcast docx2template <input.docx> [template.docx] [--content-start <heading>]
+```
+
+- `<template.docx>` defaults to `<input_stem>.template.docx`
+- `--content-start` selects the heading where the replaceable body begins; without it, the first heading after the TOC is used
+- The TOC field is never rewritten — Word regenerates it after opening the output
+
+**Example:**
+
+```bash
+mdcast docx2template manual.docx manual-template.docx \
+  --content-start "User Account & Preferences"
+```
+
+### Library call
+
+```python
+from mdcast.converters.docx2template import convert
+
+template = convert("manual.docx", "manual-template.docx", content_start="User Account & Preferences")
 ```
 
 ### `mdcast pptx2md` — PowerPoint to Markdown
@@ -133,10 +163,12 @@ is idempotent. See the [md2docx README](src/mdcast/converters/md2docx/README.md)
 for the full mapping tables.
 
 ```bash
-mdcast md2docx <input.md> [output.docx]
+mdcast md2docx <input.md> [output.docx] [--template <template.docx>]
 ```
 
 - `<output.docx>` is optional; defaults to the source file's name with a `.docx` extension
+- `--template` renders into a template made by `docx2template`, preserving the original formatting and Word TOC field
+- `<!-- TOC -->` becomes a real Word TOC field in no-template mode
 - Prints `{"docx_path": "..."}` JSON to stdout
 
 **Examples:**
@@ -147,6 +179,9 @@ mdcast md2docx report.md
 
 mdcast md2docx report.md out/report.docx
 # → produces out/report.docx
+
+mdcast md2docx report.md out/report.docx --template manual-template.docx
+# → produces out/report.docx using the template's original formatting
 ```
 
 ### Library call
@@ -155,6 +190,7 @@ mdcast md2docx report.md out/report.docx
 from mdcast.converters.md2docx import convert
 
 out_path = convert("input.md", "out.docx")
+out_path = convert("input.md", "out.docx", template="manual-template.docx")
 ```
 
 ### `mdcast validate` — Validate converter output (CI)
@@ -204,6 +240,7 @@ Use `mdcast validate` to assert anchor ordering and image resolvability in CI.
 ## Roadmap
 
 - [x] `md2docx` — Markdown to Word (.docx), symmetric with `docx2md` (idempotent round trip)
+- [x] `docx2template` + `md2docx --template` — render Markdown into a source-format template with an untouched Word TOC field
 - [x] Deterministic output contract (slide anchors, chunking strategy, field metadata, no-rewrite policy) — see each converter's README
 - [x] Output validator: assert the deterministic contract (unique & monotonically increasing anchors, all image references resolvable) for CI
 - [ ] `md2pptx` — Markdown to PowerPoint (.pptx)

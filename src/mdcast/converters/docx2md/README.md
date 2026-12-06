@@ -17,12 +17,13 @@ converting `.pdf` / `.pptx` files.
 ### CLI
 
 ```bash
-mdcast docx2md <input.docx> [output_dir] [--asset-dir <dir>]
+mdcast docx2md <input.docx> [output_dir] [--asset-dir <dir>] [--toc-placeholder <comment>]
 ```
 
 - `<output_dir>` is optional; defaults to `<input_stem>/` next to the source, with `<input_stem>.md` inside
 - An explicit `.md` file path is still accepted as the second argument
 - Extracted images go to `<result_dir>/img/`; old contents are removed first
+- A real Word TOC field is replaced by `<!-- TOC -->`; pass `--toc-placeholder ""` to keep cached entries
 - stdout prints `{"md_path": "...", "by_page": {...}}` JSON; stderr prints status
 
 ### Library
@@ -129,6 +130,22 @@ Content for the second section…
 - `##`–`######` (H2–H6) map directly to Word "Heading 2"–"Heading 6" styles
 - Each heading increments the page counter by 1
 - Non-heading content belongs to the preceding heading's section
+
+### Word TOC fields
+
+A real Word TOC field is a generated result, not authored content. `docx2md`
+replaces the field's cached entries with a single placeholder:
+
+```markdown
+**TABLE OF CONTENTS**
+
+<!-- TOC -->
+```
+
+Use `toc_placeholder=None` (or `--toc-placeholder ""`) to emit the cached
+entries instead. `md2docx` recognises `<!-- TOC -->` and inserts a real Word
+TOC field in no-template mode; in template mode the placeholder is ignored and
+the template's original TOC field is preserved.
 
 ### Inline formatting
 

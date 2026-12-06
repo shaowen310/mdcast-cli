@@ -14,6 +14,7 @@ import re
 import string
 import unicodedata
 from pathlib import Path
+from typing import Final
 
 # C0 control chars except \n, \r, \t (U+0009 is kept; U+000A/U+000D are handled
 # separately when keep_newlines is False) plus C1 control chars.
@@ -95,6 +96,19 @@ def rel_path(base: str | os.PathLike[str], target: str | os.PathLike[str]) -> st
 
 
 DEFAULT_ASSET_DIR_NAME = "img"
+
+# Placeholder emitted by ``docx2md`` for a real Word TOC field. ``md2docx``
+# recognises both the canonical form and the namespaced variant.
+TOC_PLACEHOLDER: Final[str] = "<!-- TOC -->"
+
+_TOC_PLACEHOLDER_RE: Final[re.Pattern[str]] = re.compile(
+    r"^<!--\s*(?:mdcast:)?toc\s*-->$", re.IGNORECASE
+)
+
+
+def is_toc_placeholder(text: str) -> bool:
+    """True when *text* is a supported TOC placeholder comment."""
+    return bool(_TOC_PLACEHOLDER_RE.match(text.strip()))
 
 
 def resolve_output_paths(

@@ -17,9 +17,10 @@ import importlib
 import re
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, cast, final
+from typing import TYPE_CHECKING, Final, cast, final
 
 from mdcast.converters.common import (
+    TOC_PLACEHOLDER,
     clean_text,
     is_punct_or_space,
     prepare_asset_dir,
@@ -641,6 +642,54 @@ def _heading_level(style_name: str | None, para_element: _Element | None = None)
 
 
 # ---------------------------------------------------------------------------
+# Word TOC fields
+# ---------------------------------------------------------------------------
+
+
+_FLD_CHAR: Final[str] = f"{_W_NS}fldChar"
+_INSTR_TEXT: Final[str] = f"{_W_NS}instrText"
+
+
+def _find_toc_ranges(body: list[_Element]) -> list[tuple[int, int]]:
+    """Return ``(start, end)`` body-element indices of Word TOC fields.
+
+    A TOC field frequently contains nested ``HYPERLINK`` / ``PAGEREF`` fields.
+    Tracking ``fldChar`` depth keeps us inside the *outer* TOC field until its
+    final ``end`` instead of stopping at the first nested field.
+
+    Paragraphs that are only part of a TOC field hold a cached field result,
+    not authored content, so ``convert`` replaces that whole range with a
+    placeholder comment.
+    """
+    ranges: list[tuple[int, int]] = []
+    depth = 0
+    start = -1
+    is_toc = False
+
+    for idx, element in enumerate(body):
+        for node in element.iter():
+            if node.tag == _FLD_CHAR:
+                kind = node.get(f"{_W_NS}fldCharType")
+                if kind == "begin":
+                    if depth == 0:
+                        start = idx
+                        is_toc = False
+                    depth += 1
+                elif kind == "end" and depth > 0:
+                    if depth == 1 and is_toc:
+                        ranges.append((start, idx))
+                    depth -= 1
+                    if depth == 0:
+                        start = -1
+                        is_toc = False
+            elif node.tag == _INSTR_TEXT and depth == 1:
+                instruction = node.text or ""
+                if re.match(r"\s*TOC\b", instruction, re.IGNORECASE):
+                    is_toc = True
+    return ranges
+
+
+# ---------------------------------------------------------------------------
 # Main conversion
 # ---------------------------------------------------------------------------
 
@@ -648,6 +697,7 @@ def convert(
     input_path: str | Path,
     output_path: str | Path | None = None,
     asset_dir: str | Path | None = None,
+    toc_placeholder: str | None = TOC_PLACEHOLDER,
 ) -> tuple[Path, dict[int, list[str]]]:
     """Convert a ``.docx`` file to Markdown.
 
@@ -658,6 +708,9 @@ def convert(
             ``<input_stem>/<input_stem>.md``.
         asset_dir: Directory for extracted images. If ``None``,
             defaults to ``img/`` next to the output file.
+        toc_placeholder: Comment written in place of a real Word TOC field.
+            Pass ``None`` or ``""`` to keep the old behaviour of emitting the
+            field's cached result as ordinary Markdown.
 
     Returns:
         ``(output_path, {page_number: [image_filenames, ...]})``
@@ -695,7 +748,21 @@ def convert(
     # We process Document.body elements in order to handle mixed paragraphs/tables
     body = cast("list[_Element]", cast("object", cast("CT_Document", doc.element).body))
 
-    for child in body:
+    toc_ranges = _find_toc_ranges(body) if toc_placeholder else []
+    toc_indices: set[int] = set()
+    toc_starts: set[int] = set()
+    for start, end in toc_ranges:
+        toc_starts.add(start)
+        _ = toc_indices.update(range(start, end + 1))
+
+    for index, child in enumerate(body):
+        if index in toc_indices:
+            if index in toc_starts and toc_placeholder:
+                lines.append("")
+                lines.extend(toc_placeholder.splitlines())
+                lines.append("")
+            continue
+
         tag = child.tag
         if tag.endswith("}p"):  # Paragraph
             # Find the corresponding paragraph object

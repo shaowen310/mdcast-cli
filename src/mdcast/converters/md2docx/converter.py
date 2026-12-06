@@ -39,7 +39,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Inches
 
-from mdcast.converters.common import is_punct_or_space
+from mdcast.converters.common import is_punct_or_space, is_toc_placeholder
 
 if TYPE_CHECKING:
     from docx.text.paragraph import Paragraph
@@ -257,8 +257,17 @@ def _add_run(
     return run
 
 
-def _render_inline(paragraph: Paragraph, children: list[Token] | None) -> None:
-    """Render the inline children of a block into *paragraph*."""
+def _render_inline(
+    paragraph: Paragraph,
+    children: list[Token] | None,
+    *,
+    on_image: Any = None,
+) -> None:
+    """Render the inline children of a block into *paragraph*.
+
+    ``on_image`` lets the template renderer embed a real picture instead of
+    degrading an image token to its alt text.
+    """
     if not children:
         return
 
@@ -307,9 +316,12 @@ def _render_inline(paragraph: Paragraph, children: list[Token] | None) -> None:
             run = _add_run(paragraph, "", container=hyperlink)
             run.add_break(WD_BREAK.LINE)
         elif ttype == "image":
-            # Images are not supported yet — keep the alt text so no content is
-            # lost.
-            _add_run(paragraph, tok.content, container=hyperlink)
+            if on_image is not None:
+                on_image(paragraph, tok, hyperlink)
+            else:
+                # Legacy mode has no template media to reuse — keep the alt
+                # text so no content is lost.
+                _add_run(paragraph, tok.content, container=hyperlink)
         elif ttype == "html_inline":
             # Raw inline HTML has no Word equivalent — drop the tag but keep
             # any text that followed it.
@@ -442,6 +454,45 @@ def _last_content_index(tokens: list[Token]) -> int:
     return -1
 
 
+def _is_toc_placeholder_token(tok: Token) -> bool:
+    """True if *tok* is a ``<!-- TOC -->`` placeholder comment."""
+    return tok.type == "html_block" and is_toc_placeholder(tok.content.strip())
+
+
+def _set_update_fields(doc: Any) -> None:
+    """Ask Word to recalculate fields when the document is opened."""
+    settings = doc.settings.element
+    update = settings.find(qn("w:updateFields"))
+    if update is None:
+        update = OxmlElement("w:updateFields")
+        settings.append(update)
+    _ = update.set(qn("w:val"), "true")
+
+
+def _render_toc_field(doc: Any, ctx: _BlockContext) -> None:
+    """Insert a real, initially empty Word TOC field at a placeholder."""
+    paragraph = _new_paragraph(doc, ctx)
+    begin: Any = OxmlElement("w:fldChar")
+    begin.set(qn("w:fldCharType"), "begin")
+    begin.set(qn("w:dirty"), "true")
+    paragraph._p.append(begin)  # pyright: ignore[reportPrivateUsage]
+
+    instruction: Any = OxmlElement("w:instrText")
+    instruction.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+    instruction.text = ' TOC \\o "1-3" \\h \\u '
+    paragraph._p.append(instruction)  # pyright: ignore[reportPrivateUsage]
+
+    separate: Any = OxmlElement("w:fldChar")
+    separate.set(qn("w:fldCharType"), "separate")
+    paragraph._p.append(separate)  # pyright: ignore[reportPrivateUsage]
+
+    _ = paragraph.add_run("Table of Contents")
+
+    end: Any = OxmlElement("w:fldChar")
+    end.set(qn("w:fldCharType"), "end")
+    paragraph._p.append(end)  # pyright: ignore[reportPrivateUsage]
+
+
 def _render_blocks(doc: Any, tokens: list[Token]) -> None:
     """Render the block-level token stream into *doc*."""
     ctx = _BlockContext()
@@ -480,6 +531,8 @@ def _render_blocks(doc: Any, tokens: list[Token]) -> None:
                 # leading page.
                 if ctx.started:
                     ctx.pending_page_break = True
+            elif _is_toc_placeholder_token(tok):
+                _render_toc_field(doc, ctx)
             idx += 1
             continue
 
@@ -563,6 +616,8 @@ def convert(
 
     doc = Document()
     _render_blocks(doc, _build_parser().parse(text))
+    if any(is_toc_placeholder(line.strip()) for line in text.splitlines()):
+        _set_update_fields(doc)
 
     docx_path.parent.mkdir(parents=True, exist_ok=True)
     doc.save(str(docx_path))

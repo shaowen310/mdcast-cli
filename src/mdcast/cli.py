@@ -20,7 +20,9 @@ def _cmd_docx2md(args: argparse.Namespace) -> None:
         sys.exit(1)
 
     try:
-        output_path, by_page = convert(args.input, args.output, args.asset_dir)
+        output_path, by_page = convert(
+            args.input, args.output, args.asset_dir, args.toc_placeholder
+        )
     except FileNotFoundError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         sys.exit(1)
@@ -30,6 +32,28 @@ def _cmd_docx2md(args: argparse.Namespace) -> None:
 
     print(f"Output written to: {output_path}", file=sys.stderr)
     print(json.dumps({"md_path": str(output_path), "by_page": by_page}))
+
+
+def _cmd_docx2template(args: argparse.Namespace) -> None:
+    """Handle ``mdcast docx2template`` sub-command."""
+    try:
+        from mdcast.converters.docx2template import convert
+    except ImportError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        print("Install required dependencies: pip install python-docx lxml", file=sys.stderr)
+        sys.exit(1)
+
+    try:
+        output_path = convert(args.input, args.output, content_start=args.content_start)
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        sys.exit(1)
+    except Exception as exc:
+        print(f"Error: conversion failed — {exc}", file=sys.stderr)
+        sys.exit(1)
+
+    print(f"Template written to: {output_path}", file=sys.stderr)
+    print(json.dumps({"template_path": str(output_path)}))
 
 
 def _cmd_pptx2md(args: argparse.Namespace) -> None:
@@ -70,7 +94,7 @@ def _cmd_md2docx(args: argparse.Namespace) -> None:
         sys.exit(1)
 
     try:
-        output_path = convert(args.input, args.output)
+        output_path = convert(args.input, args.output, template=args.template)
     except FileNotFoundError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         sys.exit(1)
@@ -134,7 +158,34 @@ def main(argv: list[str] | None = None) -> None:
         default=None,
         help="Directory for extracted images (default: <output_dir>/img/)",
     )
+    _ = d2m.add_argument(
+        "--toc-placeholder",
+        type=str,
+        default="<!-- TOC -->",
+        help="Comment written in place of a Word TOC field (default: <!-- TOC -->)",
+    )
     d2m.set_defaults(func=_cmd_docx2md)
+
+    # --- docx2template ---
+    d2t = sub.add_parser(
+        "docx2template",
+        help="Convert Word (.docx) to a reusable format template",
+    )
+    _ = d2t.add_argument("input", type=str, help="Path to input .docx file")
+    _ = d2t.add_argument(
+        "output",
+        type=str,
+        nargs="?",
+        default=None,
+        help="Output template path (default: <input_stem>.template.docx)",
+    )
+    _ = d2t.add_argument(
+        "--content-start",
+        type=str,
+        default=None,
+        help="Heading text where the replaceable body starts",
+    )
+    d2t.set_defaults(func=_cmd_docx2template)
 
     # --- pptx2md ---
     p2m = sub.add_parser(
@@ -169,6 +220,12 @@ def main(argv: list[str] | None = None) -> None:
         nargs="?",
         default=None,
         help="Path to output .docx file (default: <input_stem>.docx)",
+    )
+    _ = m2d.add_argument(
+        "--template",
+        type=str,
+        default=None,
+        help="DOCX template produced by docx2template (preserves original formatting)",
     )
     m2d.set_defaults(func=_cmd_md2docx)
 

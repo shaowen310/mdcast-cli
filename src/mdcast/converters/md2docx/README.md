@@ -132,7 +132,7 @@ body between its insertion bookmarks. The template supplies:
 
 - `styles.xml`, `numbering.xml` (with cataloged `numId`s and per-level number formats), theme, fonts and section properties
 - headers/footers, page numbering, cover page and document information tables
-- the **Word TOC field**, whose XML is preserved unchanged (verified by canonical XML)
+- the **Word TOC field**, whose XML is preserved while its begin marker is set to `w:dirty="true"` so Word refreshes cached entries on open
 - paragraph/heading/list/image/table format prototypes cloned for generated content
 
 `<!-- TOC -->` placeholders and `<!-- Page N -->` anchors are ignored in

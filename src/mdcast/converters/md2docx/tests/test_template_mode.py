@@ -89,6 +89,10 @@ def _prefix(path: Path) -> list[bytes]:
             and element.get(_W + "name") == "_mdcast_body_start"
         ):
             break
+        dirty_key = _W + "dirty"
+        for field in element.iter(_W + "fldChar"):
+            if dirty_key in field.attrib:
+                del field.attrib[dirty_key]
         elements.append(etree.tostring(element, method="c14n"))
     return elements
 
@@ -145,6 +149,33 @@ def test_template_mode_does_not_duplicate_toc_from_markdown(tmp_path: Path):
     assert document.count("TOC \\o") == 1
     assert document.count("Cached TOC entry") == 1
     assert "**TABLE OF CONTENTS**" not in document
+
+
+def test_template_mode_marks_preserved_toc_dirty(tmp_path: Path):
+    source = _source_docx(tmp_path / "source.docx")
+    template = docx2template(
+        source, tmp_path / "template.docx", content_start="Body Start"
+    )
+    md = tmp_path / "source.md"
+    _ = md.write_text("# Body Start\n\nHello world\n", encoding="utf-8")
+
+    out = md2docx(md, tmp_path / "out.docx", template=template)
+
+    with ZipFile(out) as archive:
+        document = etree.fromstring(archive.read("word/document.xml"))
+        settings = archive.read("word/settings.xml").decode("utf-8")
+
+    dirty_begins = [
+        field
+        for field in document.iter(_W + "fldChar")
+        if field.get(_W + "fldCharType") == "begin"
+        and field.get(_W + "dirty") == "true"
+    ]
+    assert len(dirty_begins) == 1
+    assert 'TOC \\o "1-3" \\h \\u' in etree.tostring(
+        document, encoding="unicode"
+    )
+    assert "updateFields" in settings
 
 
 def test_template_mode_restores_images_and_tables(tmp_path: Path):

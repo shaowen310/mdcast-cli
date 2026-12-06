@@ -43,6 +43,7 @@ from mdcast.converters.md2docx.converter import (
     _last_content_index,  # pyright: ignore[reportPrivateUsage]
     _render_inline,  # pyright: ignore[reportPrivateUsage]
     _set_bottom_border,  # pyright: ignore[reportPrivateUsage]
+    _set_update_fields,  # pyright: ignore[reportPrivateUsage]
 )
 from mdcast.converters.md2docx.lists import (
     find_list_style_id,
@@ -302,6 +303,41 @@ def _clear_insertion_region(template: TemplateData) -> None:
 
 def _insert(template: TemplateData, element: Any) -> None:
     template.end_marker.addprevious(element)
+
+
+def _mark_toc_fields_dirty(template: TemplateData) -> int:
+    """Mark preserved TOC fields for refresh and return the number marked.
+
+    Template mode keeps the template's Word TOC field and its cached result.
+    Marking the field dirty makes Word recalculate it on open, so the cached
+    entries do not remain as stale fixed text.
+    """
+    needle = clean_text(template.toc_instruction).casefold()
+    marked = 0
+    body = template.document.element.body
+
+    for paragraph in body.iter(qn("w:p")):
+        instructions = [
+            clean_text(node.text or "").casefold()
+            for node in paragraph.iter(qn("w:instrText"))
+        ]
+        is_toc = any(
+            "toc" in instruction and (not needle or needle in instruction)
+            for instruction in instructions
+        )
+        if not is_toc:
+            continue
+
+        for node in paragraph.iter(qn("w:fldChar")):
+            if node.get(qn("w:fldCharType")) != "begin":
+                continue
+            _ = node.set(qn("w:dirty"), "true")
+            marked += 1
+            break
+
+    if marked:
+        _set_update_fields(template.document)
+    return marked
 
 
 def _strip_volatile(element: Any) -> None:
@@ -815,6 +851,7 @@ def convert_with_template(
     template = load_template(template_path)
     parser = MarkdownIt("commonmark").enable("table")
     render_blocks(template, parser.parse(text), md_path.parent)
+    _ = _mark_toc_fields_dirty(template)
     docx_path.parent.mkdir(parents=True, exist_ok=True)
     template.document.save(str(docx_path))
     return docx_path

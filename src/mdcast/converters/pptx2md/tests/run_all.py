@@ -5,7 +5,7 @@ Convert every .pptx file in ./cache into Markdown under ./outputs.
 For each source presentation ``<name>.pptx`` the script writes:
 
     outputs/<name>/<name>.md
-    outputs/<name>/assets/      # extracted images
+    outputs/<name>/img/         # extracted images
 
 Usage (run from this directory):
     python run_all.py
@@ -42,7 +42,7 @@ def main() -> None:
     for pptx in pptx_files:
         stem = pptx.stem
         out_md = OUTPUT_DIR / stem / f"{stem}.md"
-        out_asset = OUTPUT_DIR / stem / "assets"
+        out_asset = OUTPUT_DIR / stem / "img"
         try:
             md_path, image_index_by_page = convert(
                 str(pptx), str(out_md), asset_dir=str(out_asset)

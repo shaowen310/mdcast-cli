@@ -1,8 +1,8 @@
 # docx2md Converter
 
 Convert Word `.docx` files to Markdown while extracting all images into an
-`assets/` folder. Preserves heading hierarchy, lists, tables, inline formatting
-(bold, italic, code), and reading order.
+`img/` folder beside the Markdown file. Preserves heading hierarchy, lists,
+tables, inline formatting (bold, italic, code), and reading order.
 
 ## When to use
 
@@ -17,11 +17,12 @@ converting `.pdf` / `.pptx` files.
 ### CLI
 
 ```bash
-mdcast docx2md <input.docx> [output.md] [--asset-dir <dir>]
+mdcast docx2md <input.docx> [output_dir] [--asset-dir <dir>]
 ```
 
-- `<output.md>` is optional; defaults to the source file's stem with `.md`
-- Extracted images go to `<output_dir>/assets/`; old contents are removed first
+- `<output_dir>` is optional; defaults to `<input_stem>/` next to the source, with `<input_stem>.md` inside
+- An explicit `.md` file path is still accepted as the second argument
+- Extracted images go to `<result_dir>/img/`; old contents are removed first
 - stdout prints `{"md_path": "...", "by_page": {...}}` JSON; stderr prints status
 
 ### Library
@@ -29,7 +30,8 @@ mdcast docx2md <input.docx> [output.md] [--asset-dir <dir>]
 ```python
 from mdcast.converters.docx2md import convert
 
-md_path, by_page = convert("input.docx", "out.md", asset_dir="assets")
+md_path, by_page = convert("input.docx")
+# → input/input.md + input/img/
 # by_page == {1: ["rId4.png", ...], 2: [...], ...}
 ```
 
@@ -46,12 +48,12 @@ shapes, extracting these item types:
 | **Paragraph** | Plain text with inline formatting converted to Markdown (`**bold**`, `*italic*`, `` `code` ``) |
 | **List** (bulleted / numbered) | Rendered as proper Markdown list syntax with nesting |
 | **Table** | Cell text extracted row-by-row, rendered as a GFM Markdown table |
-| **Inline image** | Extracted to `assets/rIdX.ext` |
+| **Inline image** | Extracted to `img/rIdX.ext` |
 | **Page break** | Rendered as a `---` horizontal rule |
 
 ### 2. Image extraction
 
-Each inline shape / picture is written to `assets/rId<number>.<ext>` with a
+Each inline shape / picture is written to `img/rId<number>.<ext>` with a
 relative reference in the Markdown output. Master/header/footer images are
 excluded.
 
@@ -173,8 +175,8 @@ Tables are rendered as GitHub Flavored Markdown tables:
 
 ### Images
 
-- Extracted to the `assets/` directory next to the output `.md` file
-- Referenced with relative paths: `![alt](assets/rIdX.png)`
+- Extracted to the `img/` directory next to the output `.md` file
+- Referenced with relative paths: `![alt](img/rIdX.png)`
 - Naming: `rId<number>.<ext>` (as extracted from the Word document's image relationships)
 - Supported formats: PNG, JPEG, GIF, BMP, TIFF, EMF, WMF, SVG
 

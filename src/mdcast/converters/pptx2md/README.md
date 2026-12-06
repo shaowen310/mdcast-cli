@@ -1,7 +1,7 @@
 # pptx2md
 
 Convert PowerPoint `.pptx` files to Markdown with images extracted into an
-`assets/` folder. Preserves original text, group-shape hierarchy, reading
+`img/` folder. Preserves original text, group-shape hierarchy, reading
 order, **tables** and **swimlane diagrams**. Output is faithful — no AI
 rewriting — making it suitable as a preprocessing step for knowledge-base
 ingestion.
@@ -21,19 +21,21 @@ original `.pptx`, or converting `.pdf` / `.key` files.
 ```python
 from mdcast.converters.pptx2md import convert
 
-md_path, by_page = convert('input.pptx', 'out.md', asset_dir='assets')
+md_path, by_page = convert('input.pptx')
+# → input/input.md + input/img/
 # by_page == {1: ['page-01-img-01.png', ...], 2: [...], ...}
 ```
 
-- `<output.md>` is optional; defaults to the source file's stem
-- Extracted images go to `<output_dir>/assets/`; old contents are removed first
+- The output folder is optional; defaults to `<input_stem>/` next to the source, with `<input_stem>.md` inside
+- An explicit `.md` file path is still accepted as the second argument
+- Extracted images go to `<result_dir>/img/`; old contents are removed first
 - Returns a `(md_path, {page: [filename, ...]})` tuple for downstream tools
 
 ### As a CLI
 
 ```bash
 # via the mdcast command
-mdcast pptx2md <input.pptx> [output.md] [--asset-dir <dir>]
+mdcast pptx2md <input.pptx> [output_dir] [--asset-dir <dir>]
 ```
 
 ## How it works
@@ -45,7 +47,7 @@ shapes, and collects four kinds of items:
 
 | Item type | What happens |
 |-----------|-------------|
-| **Picture** | Extracted to `assets/page-XX-img-YY.ext` (after master/background filtering) |
+| **Picture** | Extracted to `img/page-XX-img-YY.ext` (after master/background filtering) |
 | **Text frame** | Paragraph text concatenated, kept as one block per shape |
 | **Table** | Cell text extracted row-by-row, rendered as a GFM Markdown table |
 | **Connector / diagram** | LINE shapes signal a diagram slide (see *Diagram handling* below) |
@@ -95,7 +97,7 @@ Additional rules:
 
 ### 3. Brand / master image exclusion
 
-Background and decorative images are excluded so `assets/` stays focused on
+Background and decorative images are excluded so `img/` stays focused on
 real slide content. An image is dropped when **any** of these triggers:
 
 | # | Heuristic | When it triggers | Typical case |
@@ -162,14 +164,14 @@ the shape tree directly is the only reliable approach.
 ## Output layout
 
 ```
-<output_dir>/
-├── out.md                  # one section per slide, separated by ---
-│                               # diagram slides include:
-│                               #   cropped rendered image
-└── assets/
-    ├── page-01-img-01.png  # extracted pictures
+<input_stem>/                  # default result folder
+├── <input_stem>.md            # one section per slide, separated by ---
+│                                  # diagram slides include:
+│                                  #   cropped rendered image
+└── img/
+    ├── page-01-img-01.png     # extracted pictures
     ├── page-01-img-02.jpg
-    ├── slide-06.png         # cropped rendered diagram (if LibreOffice available)
+    ├── slide-06.png            # cropped rendered diagram (if LibreOffice available)
     └── ...
 ```
 
@@ -187,10 +189,10 @@ The whole file satisfies the following invariants; an Agent can perform determin
 | Slide boundary | `<!-- Slide N -->` comment, **unique and monotonically increasing**, used as a chunk anchor | `<!-- Slide 3 -->` |
 | Slide title | The first short text on the slide (< 60 characters, no line breaks) is rendered as `##` | `## Project Progress` |
 | Body | The remaining text paragraphs, original line breaks preserved | Paragraph block |
-| Image reference | Relative path, fixed name `assets/page-XX-img-YY.<ext>` | `![Image](assets/page-03-img-01.png)` |
-| Flow diagram | Rendered as `assets/slide-XX.png` plus a swimlane text version | See "Diagram handling" above |
+| Image reference | Relative path, fixed name `img/page-XX-img-YY.<ext>` | `![Image](img/page-03-img-01.png)` |
+| Flow diagram | Rendered as `img/slide-XX.png` plus a swimlane text version | See "Diagram handling" above |
 
-> **Masters, backgrounds, and brand images are auto-excluded** (see the "Heuristic" table in *Brand / master image exclusion* above): `assets/` and image references only contain real content images. The rules cover three categories of decorative image: full-bleed backgrounds, page-spanning copies of the same background, and corner-anchored small brand logos / header-footer marks. No further filtering is needed at KB ingestion time.
+> **Masters, backgrounds, and brand images are auto-excluded** (see the "Heuristic" table in *Brand / master image exclusion* above): `img/` and image references only contain real content images. The rules cover three categories of decorative image: full-bleed backgrounds, page-spanning copies of the same background, and corner-anchored small brand logos / header-footer marks. No further filtering is needed at KB ingestion time.
 
 ### 2. Chunking Strategy
 
@@ -200,7 +202,7 @@ The knowledge base should treat **a single slide as the smallest ingestion unit*
 2. **Unit structure** — each chunk = `{ slide_no, title, body_text, images[] }`.
 3. **Title** — take the first `## ` line inside the block as `title`; if none, `title` falls back to empty or the file-level title.
 4. **Body** — the plain text remaining after stripping `<!-- Slide N -->` and the title line.
-5. **Images** — extract every `!\[[^\]]*\]\((assets/[^)]+)\)` into the `images` list (relative paths; concatenate with the assets root at ingestion time).
+5. **Images** — extract every `!\[[^\]]*\]\((img/[^)]+)\)` into the `images` list (relative paths; concatenate with the `img/` folder at ingestion time).
 
 ```python
 import re
@@ -210,7 +212,7 @@ blocks = re.split(r'<!--\s*Slide\s+(\d+)\s*-->', text)
 for i in range(1, len(blocks), 2):
     no, content = int(blocks[i]), blocks[i+1]
     title = re.search(r'^##\s+(.+)$', content, re.M)
-    images = re.findall(r'!\[[^\]]*\]\((assets/[^)]+)\)', content)
+    images = re.findall(r'!\[[^\]]*\]\((img/[^)]+)\)', content)
 ```
 
 ### 3. Suggested Fields and Metadata
@@ -230,7 +232,7 @@ When writing to the knowledge base, attach the following to each chunk:
 ### 4. Image Handling
 
 - Paths are always **relative** and case-sensitive: `page-03-img-01.png` ≠ `Page-03-img-01.png`.
-- Move the `assets/` directory together with the markdown at ingestion time so the relative references stay valid; otherwise the images break.
+- Move the `img/` directory together with the markdown at ingestion time so the relative references stay valid; otherwise the images break.
 - Non-ASCII file names are allowed, but markdown references must **not** be URL-encoded.
 
 ### 5. Character Set and Encoding

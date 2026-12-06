@@ -2,11 +2,12 @@
 Convert Word (.docx) files to Markdown with image extraction.
 
 Usage (CLI):
-    mdcast docx2md <input.docx> [output.md]
+    mdcast docx2md <input.docx> [output_dir]
 
 For programmatic use, import the ``convert()`` function:
     from mdcast.converters.docx2md import convert
-    md_path, by_page = convert("input.docx", "out.md", asset_dir="assets")
+    md_path, by_page = convert("input.docx")
+    # → input/input.md + input/img/
 """
 
 from __future__ import annotations
@@ -18,7 +19,12 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, cast, final
 
-from mdcast.converters.common import clean_text, is_punct_or_space, prepare_asset_dir
+from mdcast.converters.common import (
+    clean_text,
+    is_punct_or_space,
+    prepare_asset_dir,
+    resolve_output_paths,
+)
 
 try:
     from docx import Document
@@ -525,7 +531,7 @@ def _paragraph_image_refs(
 
 
 def _img_filename(ref: str) -> str:
-    """Extract the trailing filename from a ``![Image](assets/NAME)`` ref."""
+    """Extract the trailing filename from a ``![Image](img/NAME)`` ref."""
     return ref.rsplit("/", 1)[-1].rstrip(")")
 
 
@@ -647,10 +653,11 @@ def convert(
 
     Args:
         input_path: Path to the source ``.docx`` file.
-        output_path: Path for the output ``.md`` file. If ``None``,
-            defaults to ``<input_stem>.md``.
+        output_path: Output folder (the Markdown file is named after the
+            input) or an explicit ``.md`` file path. If ``None``, defaults to
+            ``<input_stem>/<input_stem>.md``.
         asset_dir: Directory for extracted images. If ``None``,
-            defaults to ``assets/`` next to the output file.
+            defaults to ``img/`` next to the output file.
 
     Returns:
         ``(output_path, {page_number: [image_filenames, ...]})``
@@ -661,15 +668,7 @@ def convert(
 
     doc = Document(str(input_path))
 
-    if output_path is None:
-        output_path = input_path.with_suffix(".md")
-    else:
-        output_path = Path(output_path)
-
-    if asset_dir is None:
-        asset_dir = output_path.parent / "assets"
-    else:
-        asset_dir = Path(asset_dir)
+    output_path, asset_dir = resolve_output_paths(input_path, output_path, asset_dir)
 
     # Relative prefix used for image refs in the Markdown output. Derived from
     # the actual (possibly custom) asset folder so refs stay correct.

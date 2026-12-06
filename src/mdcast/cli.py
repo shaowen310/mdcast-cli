@@ -101,13 +101,13 @@ def main(argv: list[str] | None = None) -> None:
         type=str,
         nargs="?",
         default=None,
-        help="Path to output .md file (default: <input_stem>.md)",
+        help="Output folder (default: <input_stem>/); an explicit .md path is also accepted",
     )
     _ = d2m.add_argument(
         "--asset-dir",
         type=str,
         default=None,
-        help="Directory for extracted images (default: <output_dir>/assets/)",
+        help="Directory for extracted images (default: <output_dir>/img/)",
     )
     d2m.set_defaults(func=_cmd_docx2md)
 
@@ -122,13 +122,13 @@ def main(argv: list[str] | None = None) -> None:
         type=str,
         nargs="?",
         default=None,
-        help="Path to output .md file (default: <input_stem>.md)",
+        help="Output folder (default: <input_stem>/); an explicit .md path is also accepted",
     )
     _ = p2m.add_argument(
         "--asset-dir",
         type=str,
         default=None,
-        help="Directory for extracted images (default: <output_dir>/assets/)",
+        help="Directory for extracted images (default: <output_dir>/img/)",
     )
     p2m.set_defaults(func=_cmd_pptx2md)
 

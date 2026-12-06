@@ -49,24 +49,25 @@ pip install -e ".[vector]"
 
 ### `mdcast docx2md` — Word to Markdown
 
-Convert a `.docx` file to Markdown and extract all images into an `assets/` folder.
+Convert a `.docx` file to Markdown and extract all images into an `img/` subfolder of the result folder.
 
 ```bash
-mdcast docx2md <input.docx> [output.md] [--asset-dir <dir>]
+mdcast docx2md <input.docx> [output_dir] [--asset-dir <dir>]
 ```
 
-- `<output.md>` is optional; defaults to the source file's name with a `.md` extension
-- Extracted images go to `<output_dir>/assets/`
+- `<output_dir>` is optional; defaults to `<input_stem>/` next to the source file, with the Markdown named `<input_stem>.md`
+- An explicit `.md` file path is still accepted as the second argument
+- Extracted images go to `<result_dir>/img/` (override with `--asset-dir`)
 - Prints `{"md_path": "...", "by_page": {...}}` JSON to stdout
 
 **Examples:**
 
 ```bash
 mdcast docx2md report.docx
-# → produces report.md + assets/ directory
+# → produces report/report.md + report/img/
 
-mdcast docx2md report.docx out/report.md --asset-dir out/images
-# → produces out/report.md, images in out/images/
+mdcast docx2md report.docx out --asset-dir out/pictures
+# → produces out/report.md, images in out/pictures/
 ```
 
 ### Library call
@@ -74,24 +75,26 @@ mdcast docx2md report.docx out/report.md --asset-dir out/images
 ```python
 from mdcast.converters.docx2md import convert
 
-md_path, by_page = convert("input.docx", "out.md", asset_dir="assets")
+md_path, by_page = convert("input.docx")
+# → input/input.md + input/img/
 # by_page == {1: ["rId4.png", ...], 2: [...], ...}
 ```
 
 ### `mdcast pptx2md` — PowerPoint to Markdown
 
-Convert a `.pptx` file to Markdown, extract images into `assets/`, and preserve slide
+Convert a `.pptx` file to Markdown, extract images into `img/`, and preserve slide
 structure, tables, and swimlane diagrams. Like `docx2md`, its output is **deterministic**
 (no AI rewriting), making it suitable as a preprocessing step for knowledge-base
 ingestion and RAG pipelines. See the [pptx2md README](src/mdcast/converters/pptx2md/README.md)
 for details.
 
 ```bash
-mdcast pptx2md <input.pptx> [output.md] [--asset-dir <dir>]
+mdcast pptx2md <input.pptx> [output_dir] [--asset-dir <dir>]
 ```
 
-- `<output.md>` is optional; defaults to the source file's name with a `.md` extension
-- Extracted images (and rendered swimlane diagrams) go to `<output_dir>/assets/`
+- `<output_dir>` is optional; defaults to `<input_stem>/` next to the source file, with the Markdown named `<input_stem>.md`
+- An explicit `.md` file path is still accepted as the second argument
+- Extracted images (and rendered swimlane diagrams) go to `<result_dir>/img/`
 - Prints `{"md_path": "...", "by_page": {...}}` JSON to stdout
 - Slides containing flowcharts / swimlane diagrams are rendered to a cropped PNG via
   LibreOffice; falls back to structured text when LibreOffice is unavailable
@@ -100,10 +103,10 @@ mdcast pptx2md <input.pptx> [output.md] [--asset-dir <dir>]
 
 ```bash
 mdcast pptx2md deck.pptx
-# → produces deck.md + assets/ directory
+# → produces deck/deck.md + deck/img/
 
-mdcast pptx2md deck.pptx out/deck.md --asset-dir out/images
-# → produces out/deck.md, images in out/images/
+mdcast pptx2md deck.pptx out --asset-dir out/pictures
+# → produces out/deck.md, images in out/pictures/
 ```
 
 ### Library call
@@ -111,7 +114,8 @@ mdcast pptx2md deck.pptx out/deck.md --asset-dir out/images
 ```python
 from mdcast.converters.pptx2md import convert
 
-md_path, by_page = convert("input.pptx", "out.md", asset_dir="assets")
+md_path, by_page = convert("input.pptx")
+# → input/input.md + input/img/
 # by_page == {1: ["page-01-img-01.png", ...], 2: [...], ...}
 ```
 

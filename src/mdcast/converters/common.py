@@ -2,9 +2,9 @@
 
 Holds formatting/IO helpers that were previously duplicated across the
 individual converters (``docx2md``, ``pptx2md``): text sanitisation, POSIX-style
-relative-path computation for Markdown image references, and asset-directory
-preparation. Centralising them keeps the deterministic output contract
-consistent across converters.
+relative-path computation for Markdown image references, output/asset path
+resolution, and asset-directory preparation. Centralising them keeps the
+deterministic output contract consistent across converters.
 """
 
 from __future__ import annotations
@@ -92,6 +92,45 @@ def rel_path(base: str | os.PathLike[str], target: str | os.PathLike[str]) -> st
     work consistently across platforms.
     """
     return os.path.relpath(target, base).replace("\\", "/")
+
+
+DEFAULT_ASSET_DIR_NAME = "img"
+
+
+def resolve_output_paths(
+    input_path: str | os.PathLike[str],
+    output_path: str | os.PathLike[str] | None,
+    asset_dir: str | os.PathLike[str] | None = None,
+) -> tuple[Path, Path]:
+    """Resolve Markdown and image paths for the ``*2md`` converters.
+
+    The default result layout is a folder named after the input file::
+
+        <input_stem>/<input_stem>.md
+        <input_stem>/img/
+
+    ``output_path`` may be a folder (the Markdown file is named after the input
+    stem) or an explicit ``.md`` file path for backwards compatibility.
+    ``asset_dir`` may be absolute or relative to the Markdown file's folder; it
+    defaults to ``img`` next to the Markdown file.
+    """
+    src = Path(input_path)
+    stem = src.stem
+
+    if output_path is None:
+        md_path = src.parent / stem / f"{stem}.md"
+    else:
+        out = Path(output_path)
+        md_path = out if out.suffix.lower() == ".md" else out / f"{stem}.md"
+
+    if asset_dir is None:
+        assets = md_path.parent / DEFAULT_ASSET_DIR_NAME
+    else:
+        assets = Path(asset_dir)
+        if not assets.is_absolute():
+            assets = md_path.parent / assets
+
+    return md_path, assets
 
 
 def prepare_asset_dir(asset_dir: Path) -> None:

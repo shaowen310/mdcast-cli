@@ -1,7 +1,7 @@
 """
 pptx2md converter.
 
-Convert a .pptx file to Markdown with images extracted into an assets folder.
+Convert a .pptx file to Markdown with images extracted into an img folder beside the Markdown.
 
 Usage:
     from mdcast.converters.pptx2md import convert
@@ -43,7 +43,12 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any, TypedDict
 
-from mdcast.converters.common import clean_text, prepare_asset_dir, rel_path
+from mdcast.converters.common import (
+    clean_text,
+    prepare_asset_dir,
+    rel_path,
+    resolve_output_paths,
+)
 
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE
@@ -892,12 +897,13 @@ def convert(input_pptx: str, output_md: str | None = None,
     input_pptx : str
         Absolute or relative path to the source .pptx file.
     output_md : str, optional
-        Absolute or relative path to the output .md file. If None, the md
-        filename is derived from the source pptx (same stem).
+        Output folder (the md file is named after the source pptx) or an
+        explicit ``.md`` file path. If None, writes
+        ``<input_stem>/<input_stem>.md`` next to the source file.
     asset_dir : str | Path | None
         Directory (relative to the md file or absolute) to hold extracted
         images. Created if missing; old contents are removed. If None,
-        defaults to ``assets/`` next to the output file.
+        defaults to ``img/`` next to the output file.
     decorative_keywords : list[str] | str | None
         Controls dropping of standalone decorative pictures on non-diagram
         slides by title match (see "Decorative standalone-picture exclusion").
@@ -923,12 +929,9 @@ def convert(input_pptx: str, output_md: str | None = None,
     if not src.exists():
         raise FileNotFoundError(src)
 
-    md_path = Path(output_md) if output_md else src.with_suffix('.md')
+    md_path, asset_root = resolve_output_paths(src, output_md, asset_dir)
     md_path = md_path.resolve()
-
-    asset_root = Path(asset_dir) if asset_dir is not None else (md_path.parent / "assets")
-    if not asset_root.is_absolute():
-        asset_root = (md_path.parent / asset_root).resolve()
+    asset_root = asset_root.resolve()
     prepare_asset_dir(asset_root)
 
     prs: Shape = Presentation(str(src))

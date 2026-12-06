@@ -5,7 +5,7 @@ Convert every .docx file in ./cache into Markdown under ./outputs.
 For each source document ``<name>.docx`` the script writes:
 
     outputs/<name>/<name>.md
-    outputs/<name>/assets/      # extracted images
+    outputs/<name>/img/         # extracted images
 
 Usage (run from this directory):
     python run_all.py
@@ -56,7 +56,7 @@ def main() -> None:
     for docx in docx_files:
         stem = docx.stem
         out_md = OUTPUT_DIR / stem / f"{stem}.md"
-        out_asset = OUTPUT_DIR / stem / "assets"
+        out_asset = OUTPUT_DIR / stem / "img"
         try:
             md_path, _ = converter.convert(docx, out_md, asset_dir=out_asset)
             print(f"✅ {docx.name} -> {md_path}", file=sys.stderr)
